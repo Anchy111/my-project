@@ -1,0 +1,29 @@
+{
+  "task": {
+    "task_id": "room-302",
+    "goal": "沿走廊找到 302 室，停在门外，不要进入。",
+    "instruction": "沿走廊依次查看门牌，找到 302，在门外停下，不要进入。"
+  },
+  "events": [
+    {"round_id": 1, "kind": "navigation_end", "reason": "arrived"},
+    {"round_id": 1, "kind": "stopped"},
+    {
+      "round_id": 1,
+      "kind": "verdict",
+      "verdict": "INCORRECT",
+      "observation": "帧 430 经过 302，停稳后帧 451 显示当前在 303 门外。",
+      "frames": [430, 451],
+      "next_instruction": "沿原路返回刚经过的 302 室，在门外停下，不要进入。"
+    },
+    {"round_id": 2, "kind": "navigation_end", "reason": "arrived"},
+    {"round_id": 2, "kind": "stopped"},
+    {
+      "round_id": 2,
+      "kind": "verdict",
+      "verdict": "CORRECT",
+      "observation": "停稳后的门牌为 302，位置在门外。",
+      "frames": [520]
+    }
+  ],
+  "expected": {"state": "COMPLETED", "rounds": 2}
+}

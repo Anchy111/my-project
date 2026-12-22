@@ -1,0 +1,198 @@
+[
+  {
+    "episode_id": 1287,
+    "scene_id": "zsNo4HB9uLZ",
+    "success": 1,
+    "spl": 0.9989872320684651,
+    "episode_instruction": "Exit room and wait between the couch and kitchen island. "
+  },
+  {
+    "episode_id": 1670,
+    "scene_id": "x8F5xyUWy9e",
+    "success": 1,
+    "spl": 0.9216428765984988,
+    "episode_instruction": "Exit the room and turn right. Wait near the massage table. "
+  },
+  {
+    "episode_id": 487,
+    "scene_id": "2azQ1b91cZZ",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Turn around and walk out of the room. Wait at the top of the stairs. "
+  },
+  {
+    "episode_id": 1021,
+    "scene_id": "QUCTc6BB5sX",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Walk into the kitchen, walk past the stove, wait near the telephone. "
+  },
+  {
+    "episode_id": 93,
+    "scene_id": "TbHJrupSAjP",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Enter the first bedroom on the right and wait in the en suite bathroom. "
+  },
+  {
+    "episode_id": 489,
+    "scene_id": "2azQ1b91cZZ",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Walk through the door and over the overpass.  Wait on the white circular rug. "
+  },
+  {
+    "episode_id": 1075,
+    "scene_id": "TbHJrupSAjP",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Turn left just past the stairs. Stop in the left doorway at the end of the hall. "
+  },
+  {
+    "episode_id": 16,
+    "scene_id": "2azQ1b91cZZ",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "turn round and walk past the billiard table, walk straight on, stop by the window. "
+  },
+  {
+    "episode_id": 12,
+    "scene_id": "2azQ1b91cZZ",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Move forward to the doorway on the opposite side of the hall.  Stop in the archway. "
+  },
+  {
+    "episode_id": 817,
+    "scene_id": "x8F5xyUWy9e",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Walk out of the bathroom and straight across the hall. Walk down the steps and stop. "
+  },
+  {
+    "episode_id": 999,
+    "scene_id": "oLBMNvg9in8",
+    "success": 1,
+    "spl": 0.8571887886764412,
+    "episode_instruction": "Turn around and enter the hallway. Then walk down the stairs. Stand near the front door. "
+  },
+  {
+    "episode_id": 1294,
+    "scene_id": "2azQ1b91cZZ",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Walk past the bed on the left. Walk past the fireplace on the right. Wait at the area rug. "
+  },
+  {
+    "episode_id": 460,
+    "scene_id": "EU6Fwq7SyZv",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Walk down the walkway to the bedroom, take a right, then stop in the doorway of the bathroom. "
+  },
+  {
+    "episode_id": 916,
+    "scene_id": "Z6MFQCViBuw",
+    "success": 1,
+    "spl": 0.8189943377549446,
+    "episode_instruction": "Walk down the red carpet away from the bedroom, through the doorway and wait near the stairs. "
+  },
+  {
+    "episode_id": 147,
+    "scene_id": "zsNo4HB9uLZ",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Walk down the hall, take the first right and wait in the short hallway between the two doors. "
+  },
+  {
+    "episode_id": 193,
+    "scene_id": "2azQ1b91cZZ",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Leave the laundry room and go down the hall to the right. Stop when you come into the kitchen. "
+  },
+  {
+    "episode_id": 459,
+    "scene_id": "Z6MFQCViBuw",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Walk straight and to the right of the table and through the doorway. Wait in front of the bench. "
+  },
+  {
+    "episode_id": 1562,
+    "scene_id": "QUCTc6BB5sX",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Walk straight then turn left. Walk straight into the room with the double doors. Wait near the desk. "
+  },
+  {
+    "episode_id": 432,
+    "scene_id": "Z6MFQCViBuw",
+    "success": 1,
+    "spl": 0.9887348279129989,
+    "episode_instruction": "Walk out through the door. Follow the red carpet to the right of the table. Stop in the next doorway. "
+  },
+  {
+    "episode_id": 1621,
+    "scene_id": "2azQ1b91cZZ",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Pass the mirror on your right. Pass between chairs. Keep the bed on your right and go into the hallway. "
+  },
+  {
+    "episode_id": 1338,
+    "scene_id": "X7HyMhZNoso",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Walk right past the bed and into the closet. Walk through the closet and into the bathroom. Stop by the toilet. "
+  },
+  {
+    "episode_id": 1445,
+    "scene_id": "X7HyMhZNoso",
+    "success": 1,
+    "spl": 0.9166270845698339,
+    "episode_instruction": "Go straight until you pass the couches and the table then turn right and go inside. Wait near the grey couches. "
+  },
+  {
+    "episode_id": 378,
+    "scene_id": "TbHJrupSAjP",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Step into the hallway and turn right. Walk straight down the hallway, turn slightly left and wait near the stairs. "
+  },
+  {
+    "episode_id": 1608,
+    "scene_id": "2azQ1b91cZZ",
+    "success": 1,
+    "spl": 0.7966182781583744,
+    "episode_instruction": "Go stand behind the nearest of the three chairs with white cushions at the kitchen bar. "
+  },
+  {
+    "episode_id": 887,
+    "scene_id": "EU6Fwq7SyZv",
+    "success": 1,
+    "spl": 0.7095835516182679,
+    "episode_instruction": "Walk through the living room past the front doors.  Stop next to the chair by the lamp. "
+  },
+  {
+    "episode_id": 724,
+    "scene_id": "oLBMNvg9in8",
+    "success": 1,
+    "spl": 0.9802147824675832,
+    "episode_instruction": "Go down the hallway and go to the back door. "
+  },
+  {
+    "episode_id": 1211,
+    "scene_id": "8194nk5LbLH",
+    "success": 1,
+    "spl": 1,
+    "episode_instruction": "Go up the stairs and wait at the top. "
+  },
+  {
+    "episode_id": 834,
+    "scene_id": "2azQ1b91cZZ",
+    "success": 1,
+    "spl": 0.9906512696557389,
+    "episode_instruction": "Walk left past the island and into the dining room. Turn right through the entryway and then left past the microwave. Stop just inside the doorway. "
+  }
+]
