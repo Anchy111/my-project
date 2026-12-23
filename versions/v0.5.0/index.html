@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navigate Planner · 实时观测</title><link rel="stylesheet" href="/style.css"></head>
+<body><header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#5546cd"/><path d="M8 26 18 7 28 26 18 21Z" fill="white"/><circle cx="18" cy="17" r="2" fill="#5546cd"/></svg>Navigate Planner</div>
+<span id="env">连接中</span><div class="links"><span id="server">VLN 未知</span><span id="dog">Go2 未接入</span><span id="ui">本机</span></div></header>
+<main><div class="bar"><div><small>当前指令</small><strong id="instruction">等待服务端指令</strong></div><div><small id="run"></small><b id="phase">只读观测</b></div></div>
+<div class="columns"><section class="log"><div class="heading"><h2>运行动态</h2><button id="follow">跟随最新 ↓</button></div>
+<div class="filters"><button data-filter="all" class="active">全部</button><button data-filter="dialog">系统与 VLN</button><button data-filter="dog">狗端终端</button><button data-filter="warn" id="warn">异常</button></div>
+<div class="ai-line"><button data-filter="ai">千问 · 规划 / 工具 / 验收</button><span id="audit">暂无验收</span></div>
+<div id="feed"></div></section>
+<section class="right"><div class="heading"><h2>VLN 推理画面</h2><span id="fresh">尚无画面</span><button id="latest">回到最新帧</button></div>
+<div class="view"><div id="empty">等待首张推理帧</div><img id="image" hidden alt="VLN 输入图像"><div id="badge" hidden></div>
+<div id="mini" hidden><small>预测轨迹 · 俯视</small><svg id="map" viewBox="0 0 160 145"></svg></div></div>
+<div class="caption"><span id="source">来源　—</span><span id="stamp"></span></div>
+<div class="metrics"><div><small>预测模式</small><b id="direction">—</b></div><div><small>停止概率</small><b id="stop">—</b></div><div><small>末点朝向</small><b id="angle">—</b></div><div><small>模型推理</small><b id="latency">—</b></div></div>
+<nav id="frames"></nav><details><summary>五点轨迹与帧信息</summary><pre id="details"></pre></details></section>
+</div><footer>只读观测　·　画面来自 VLN 决策帧，预测不代表运动执行或停稳确认。<span id="updated"></span></footer></main>
+<script src="/app.js"></script></body></html>

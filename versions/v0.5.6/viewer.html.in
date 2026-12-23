@@ -1,0 +1,80 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>千问监督对照 · Navigate Planner</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f3f5fa;color:#182640;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:white;border-bottom:1px solid #dee4ef;padding:14px 4%;font-size:19px}
+main{max-width:1480px;margin:auto;padding:20px 4%}b{font-weight:650}small,#status{color:#586983;font-size:13px}#status{margin-left:auto}
+h2,h3,p{margin:0 0 8px}button,article,details,nav{background:white;border:1px solid #dde3f0;border-radius:13px;padding:14px}
+button{font:inherit;color:inherit;cursor:pointer;padding:6px 12px;border-radius:9px}
+button:hover,button.active{background:#5144c8;color:white}nav{margin:12px 0}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin:12px 0}
+#pics{grid-template-columns:repeat(3,minmax(0,1fr))}img{display:block;width:100%;border-radius:10px;background:#182640;cursor:zoom-in}
+#tabs{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;margin-top:12px}#tabs button{padding:5px 1px;font-size:13px}
+em{font-style:normal;background:#eae8ff;color:#5041bf;border-radius:7px;padding:4px 9px;font-size:14px}
+article{border-top:4px solid #6555d9}article+article{border-top-color:#0e9586}article+article em,#ref{background:#e0f5f1;color:#076e64}
+#ref{padding:9px 14px;border-radius:9px}summary{cursor:pointer}details{margin:6px 0;padding:9px 14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 Consolas,monospace}
+dialog{padding:5px;border:none;border-radius:12px;max-width:90vw}dialog img{max-height:85vh;object-fit:contain;cursor:zoom-out}
+@media(max-width:850px){#tabs{grid-template-columns:repeat(6,1fr)}.grid{grid-template-columns:1fr}#pics{gap:4px}main{padding:10px}small{font-size:12px}}
+</style>
+<header><b>Navigate Planner</b><em>0.5.6</em> 千问监督对照 <span id="status">正在读取实验记录…</span></header>
+<main><div class="row"><h2 id="goal"></h2><small id="meta"></small></div>
+<div id="stats"></div>
+<div id="tabs"></div>
+<nav><button id="play">▶ 从头回放</button><button id="prev">上轮</button><b id="round"></b><button id="next">下轮</button><button id="live">跟随最新</button><span id="step"></span></nav>
+<div class="grid" id="pics"></div><div id="ref"></div>
+<div class="grid" id="cards"></div>
+<h3>交互记录</h3><small>展开查看提示词、B 组逐帧位姿、模型回复与用量。点击照片放大。</small><div id="log"></div>
+</main><dialog id="zoom"><img id="full" alt="放大原图"></dialog>
+<script>
+const archive=/*DATA*/;
+const $=id=>document.getElementById(id),put=(id,t)=>$(id).textContent=t;
+const labels={STILL:'静止',FORWARD:'前进',BACKWARD:'后退',LEFT:'左转',RIGHT:'右转',UTURN:'掉头',SIDEWAYS:'横移',UNKNOWN:'不确定',CONTINUE:'继续',REVIEW:'复核',REPLAN:'重规划',STOP:'建议停下',VISIBLE:'可见',HIDDEN:'不可见',UNCERTAIN:'不确定',start:'实验开始',evidence:'读取三张原图',request:'发送请求',response:'收到回复',compare:'对照里程计',failure:'请求失败',end:'实验结束'};
+let events=[],n=1,limit=Infinity,follow=true,timer=null;
+function add(parent,tag,t){let el=document.createElement(tag);el.textContent=t;parent.append(el);return el}
+function pause(){clearInterval(timer);timer=null;put('play','▶ 从头回放')}
+function choose(k){pause();follow=false;limit=Infinity;n=Math.max(1,Math.min(k,events[0]?.windows.length||1));draw()}
+$('prev').onclick=()=>choose(n-1);$('next').onclick=()=>choose(n+1);
+$('live').onclick=()=>{pause();limit=Infinity;follow=true;draw()};
+$('play').onclick=()=>{
+ if(timer){pause();put('play','▶ 继续回放');return}
+ follow=true;
+ if(limit>=events.length)limit=2;
+ put('play','暂停');draw();
+ timer=setInterval(()=>{if(limit>=events.length)return pause();limit++;draw()},650)
+};
+$('zoom').onclick=()=>$('zoom').close();
+function draw(){
+ if(!events.length)return;
+ const data=events.slice(0,limit),s=data[0],done=data.at(-1).kind==='end',pairs=data.filter(e=>e.kind==='compare'&&e.complete);
+ if(follow)n=data.filter(e=>e.n).at(-1)?.n||1;
+ const round=data.filter(e=>e.n===n),find=(k,g)=>round.find(e=>e.kind===k&&(!g||e.group===g));
+ const result=(i,g)=>data.find(e=>e.n===i&&e.group===g&&e.kind==='response')?.result;
+ put('status',(done?'实验结束':limit===Infinity?'在线接收':'逐事件回放')+' · '+data.length+' 条事件 · 只读');
+ put('goal',s.goal);put('meta',s.model+' ｜ 人工移动回放 · 无运动指令');
+ const score=g=>pairs.filter(e=>result(e.n,g).motion===e.reference).length;
+ const diff=pairs.filter(e=>result(e.n,'A').advice!==result(e.n,'B').advice).length;
+ const tokens=g=>data.reduce((a,e)=>a+(e.group===g&&e.usage?e.usage.total_tokens:0),0);
+ put('stats','与里程计运动分类一致　A '+score('A')+'/'+pairs.length+'（'+tokens('A')+' tokens）　 B '+score('B')+'/'+pairs.length+'（'+tokens('B')+' tokens）　｜　* 导航建议不同 '+diff+' 轮　·　B 已知里程计，不能据此认定导航更准');
+ for(const id of ['tabs','pics','cards','log'])$(id).replaceChildren();
+ s.windows.forEach((w,j)=>{let a=result(j+1,'A'),b=result(j+1,'B'),btn=add($('tabs'),'button',(j+1)+' · #'+w[2]+(a&&b&&a.advice!==b.advice?' *':''));btn.title='* 表示两组建议不同';btn.className=n===j+1?'active':'';btn.onclick=()=>choose(j+1)});
+ put('round','第 '+n+' / '+s.windows.length+' 轮');put('step',round.map(e=>(e.group||'')+labels[e.kind]).join(' › '));
+ const evidence=find('evidence'),c=find('compare'),d=c?.delta;
+ if(evidence)evidence.frames.forEach((i,j)=>{const box=add($('pics'),'div',''),im=add(box,'img','');im.alt='原图 #'+i;im.src=archive?archive.photos[i]:'/photo/'+i;im.onclick=()=>{$('full').src=im.src;$('zoom').showModal()};add(box,'small','#'+i+'　+'+(evidence.stamps[j]-evidence.stamps[0]).toFixed(2)+' s　'+['上下文','起点','判断帧'][j])});
+ put('ref',d?'后两帧里程计估算 · '+labels[c.reference]+'　前向 '+d.forward_m+' m　左向 '+d.left_m+' m　转角 '+d.yaw_change_deg+'°　末帧偏航 '+d.yaw_deg+'°　｜　左转为正，仅 B 收到位姿':'等待本轮对照');
+ for(const g of ['A','B']){
+ const card=add($('cards'),'article',''),e=find('response',g),r=e?.result;
+ add(card,'h3',g==='A'?'A　仅图片':'B　图片 + 位移 + 偏航角');
+ if(!r){add(card,'p',find('failure',g)?.error||(find('request',g)?'千问分析中…':'等待请求'));continue}
+ add(card,'em',labels[r.motion]+'　·　'+labels[r.advice]+'　·　木门'+labels[r.door]);
+ add(card,'p',r.observation);add(card,'small','证据 #'+r.evidence_frames.join(' / #')+'　 '+e.ms+' ms　 '+e.usage.total_tokens+' tokens');
+ }
+ for(const e of data.filter(e=>!e.n||e.n===n)){
+ let box=add($('log'),'details','');add(box,'summary',new Date(e.time).toLocaleTimeString()+'　'+(e.group||'')+' '+labels[e.kind]+'　·　事件 '+e.seq);
+ add(box,'pre',e.texts?e.texts.join('\n\n'):JSON.stringify(e,null,2))
+ }
+}
+async function update(){try{const list=archive?archive.events:await (await fetch('/events')).json();if(list.length!==events.length){events=list;draw()}if(!archive&&events.at(-1)?.kind!=='end')setTimeout(update,450)}catch(err){put('status','加载失败 · '+err.message);if(!archive)setTimeout(update,2500)}}
+update();
+</script></html>

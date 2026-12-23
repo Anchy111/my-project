@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Go2 实时状态 · Navigate Planner</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5fa;color:#20283f;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header,.row,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{background:white;border-bottom:1px solid #e2e6f0;padding:14px 3%}
+header b{font-size:19px;letter-spacing:-.7px}header b:before{content:"➤";display:inline-block;background:#5545c8;color:white;padding:2px 8px;border-radius:10px;margin-right:9px}
+nav{margin-left:auto}a{text-decoration:none;color:#5545bf}small,footer{font-size:12px;color:#65728b}main{max-width:1480px;margin:auto;padding:16px 3%}
+.row,footer{justify-content:space-between}h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:15px}.pill{padding:4px 10px;border-radius:8px;background:#eeebfd;color:#5545bf;font-size:13px}
+.ok{background:#e4f6ef;color:#09775f}.warn{background:#fff1dd;color:#9d5112}.off{color:#a13640;background:#ffecef}
+section{background:white;border:1px solid #e0e5ef;border-radius:15px;padding:16px 19px;min-width:0}
+.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;margin:16px 0}.stack{display:grid;gap:14px;align-content:start;min-width:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);margin:12px 0;gap:9px}.metric{background:#f5f6fb;padding:10px 12px;border-radius:10px;min-width:0}
+.metric b{display:block;font-size:clamp(18px,1.7vw,25px);font-weight:600;line-height:1.4}.metric em{font-size:11px;color:#667088;font-style:normal}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:right;border-bottom:1px solid #edf0f5;padding:8px 3px}th{font-weight:500;color:#637189}td:first-child,th:first-child{text-align:left}td:not(:first-child){font-weight:600}
+svg{width:100%;display:block;max-height:142px;margin-top:6px}.caption{font-size:12px;color:#69738d;margin:6px 0}
+.dot{display:inline-block;background:#0e9779;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.item{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #edf0f5;padding:7px 0;gap:8px;flex-wrap:wrap}
+#log{max-height:154px;overflow:auto;margin-top:8px;font-size:13px}#log div{padding:4px 0}#log small{margin-right:15px}
+#fault{padding:8px 10px;margin-top:10px;border-radius:9px}#alert{padding:8px;margin-top:10px}
+summary{cursor:pointer;color:#5545bf}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:270px;overflow:auto}
+@media(max-width:970px){.grid{grid-template-columns:1fr}nav{margin:0}.stats{grid-template-columns:repeat(2,1fr)}section{padding:12px}}
+</style></head>
+<body><header><b>Navigate Planner</b><span class="pill">0.5.4　只读观测</span><nav><span class="pill ok">Go2 实时状态</span><a href="http://127.0.0.1:5808/" target="_blank" rel="noopener">千问历史回放 ↗</a></nav></header>
+<main><div class="row"><h1>Go2　里程计与运动控制</h1><div class="row"><small id="tick">等待首包</small><span class="pill" id="link">正在连接</span></div></div>
+<div id="alert" class="off" hidden></div>
+<div class="grid"><div class="stack">
+<section><div class="row"><h2>里程计位姿</h2><span class="pill" id="odom"></span></div>
+<div class="stats" id="pose"></div><div class="row"><small id="coords"></small><small>/utlidar/robot_odom</small></div></section>
+<section><div class="row"><h2>速度对照</h2><span id="speed" class="pill"></span></div>
+<table><thead><tr><th>数据源</th><th>前向 m/s</th><th>左向 m/s</th><th>角速度 rad/s</th></tr></thead><tbody id="vel"></tbody></table>
+<p class="caption">桥接指令是期望速度。里程计与底盘反馈独立显示，不据此确认停稳。</p>
+<div class="row"><b>最近 30 秒 · 平移速率</b><small id="vmax"></small></div><svg id="chart1" viewBox="0 0 620 105"></svg>
+<div class="row"><b>里程计角速度</b><small id="wmax"></small></div><svg id="chart2" viewBox="0 0 620 105"></svg></section>
+<section><div class="row"><h2>话题接收状态</h2><small>频率为狗端订阅器实际接收值</small></div>
+<table><thead><tr><th>ROS 2 话题</th><th>发布者</th><th>接收 Hz</th><th>数据时龄</th></tr></thead><tbody id="topics"></tbody></table></section>
+</div><div class="stack">
+<section><div class="row"><h2>底盘运动反馈</h2><span class="pill" id="sport"></span></div>
+<div class="stats" id="state" style="grid-template-columns:repeat(3,1fr)"></div><small id="sportSource"></small><div id="fault" class="warn"></div>
+</section><section><h2>控制链路</h2><div id="chain"></div>
+<p class="caption">进程存在不代表控制器已经就绪。未收到使能消息时，状态保留为未知。</p></section>
+<section><div class="row"><h2>状态变化</h2><small>Windows 接收时间</small></div><div id="log"></div></section>
+<section><details><summary>最近一包原始遥测</summary><pre id="raw"></pre></details></section>
+</div></div>
+<footer><span>仅订阅 · 未接入运动写入接口 · 不调用千问或 VLN</span><span>姿态和速度为设备上报值，非运动授权</span></footer></main>
+<script>
+const $=id=>document.getElementById(id),put=(id,t)=>$(id).textContent=t;
+function add(n,t,s='',cls=''){const el=document.createElement(t);el.className=cls;el.textContent=s;n.append(el);return el}
+function badge(id,s,cls){put(id,s);$(id).className='pill '+cls}
+const fmt=(x,d=3)=>Number.isFinite(x)?(Math.abs(x)<.5*10**-d?0:x).toFixed(d):'—';
+const names={odom:'/utlidar/robot_odom',cmd:'/cmd_vel_bridge',enable:'/planning/cmd_vel_enable',sport:'/lf/sportmodestate',fast:'/sportmodestate'};
+function metric(id,label,n,u){const card=add($(id),'div','','metric');add(card,'small',label);add(card,'b',n);add(card,'em',u)}
+function item(k,v,cls){const a=add($('chain'),'div','','item');add(a,'span',k);add(a,'span',v,'pill '+cls)}
+function row(id,values){const tr=add($(id),'tr');for(const v of values)add(tr,'td',v)}
+function chart(id,data,angular){
+ const svg=$(id);svg.replaceChildren();
+ function line(d,color,w){const n=document.createElementNS('http://www.w3.org/2000/svg','path');n.setAttribute('d',d);n.setAttribute('stroke',color);n.setAttribute('stroke-width',w);n.setAttribute('fill','none');svg.append(n)}
+ const end=data.at(-1)?.[0]||0;
+ const vals=data.filter(a=>end-a[0]<=30).map(([t,x,y,w])=>[t,x==null?null:angular?w:Math.hypot(x,y)]);
+ const peak=Math.max(0,...vals.map(a=>Math.abs(a[1]||0))),limit=Math.max(angular?.05:.05,peak*1.1);
+ put(angular?'wmax':'vmax',vals.some(a=>a[1]!=null)?'峰值 '+fmt(peak,4)+(angular?' rad/s':' m/s'):'无新鲜数据');
+ for(let i=0;i<7;i++)line('M'+(10+i*100)+' 5v90','#e2e6f0',1);
+ for(let i=0;i<3;i++)line('M10 '+(5+i*45)+'h600','#dce1eb',1);
+ let d='',last=-Infinity;
+ for(const [t,v] of vals){if(v===null){last=-Infinity;continue}
+ d+=(t-last>.7?'M':'L')+(610-20*(end-t))+' '+(angular?50-v*45/limit:95-v*90/limit);last=t}
+ if(d)line(d,angular?'#644acb':'#0c997c',2.4)
+}
+let seq=0;
+function render(a){
+ const p=a.packet||{},s=p.samples||{},on=a.online,age=k=>(s[k]?.age??Infinity)+(a.age||0);
+ const fresh=k=>on&&age(k)<1?s[k]:null, o=fresh('odom'),c=fresh('cmd'),en=fresh('enable'),sk=fresh('sport')?'sport':'fast',b=fresh(sk);
+ badge('link',on?'● SSH 在线':a.message==='已连接'?'遥测超时':a.message,on?'ok':'off');
+ $('alert').hidden=on&&!!o;put('alert',on?'里程计缺失或停更，已隐藏过期数值。':'未收到新鲜遥测，当前值不可用。');
+ put('tick','接收 #'+a.seq+'　'+(a.age==null?'等待首包':fmt(a.age,2)+' s 前'));
+ for(const id of ['pose','state','chain','vel','topics'])$(id).replaceChildren();
+ badge('odom',o?'接收 '+fmt(o.hz,1)+' Hz':'无有效数据',o?'ok':'warn');
+ for(const k of ['x','y','z','yaw'])metric('pose',k==='yaw'?'偏航角':k.toUpperCase(),fmt(o?.[k],k==='yaw'?2:3),k==='yaw'?'°':'m');
+ put('coords',o?o.parent+' → '+o.child:'坐标系未知');
+ badge('speed',o?'平移 '+fmt(Math.hypot(o.vx,o.vy),4)+' m/s':'速率未知',o?'':'warn');
+ for(const [name,v] of [['里程计实测',o],['桥接速度指令',c],['底盘反馈',b]])row('vel',[name,fmt(v?.vx,4),fmt(v?.vy,4),fmt(v?.wz,4)]);
+ for(const k of Object.keys(names))row('topics',[names[k],on?p.publishers[k]:'—',fresh(k)?fmt(s[k].hz,1):'—',!on?'离线':s[k]?(age(k)>=1?'停更 ':'')+fmt(age(k),2)+' s':'未收到']);
+ badge('sport',b?'有反馈':'无有效数据',b?'ok':'warn');
+ metric('state','运动模式',b?.mode??'—','mode');metric('state','步态',b?.gait??'—','gait_type');metric('state','机身高度',fmt(b?.height),'m');
+ put('sportSource',b?names[sk]:'等待运动反馈');
+ put('fault',b?'error_code = '+(b.error??'未知')+'　原始码，未解码':'无有效错误码');
+ item('规划器使能',en?(en.enabled?'已使能':'未使能'):s.enable?'消息已过期':'未收到 · 未知',en?'':'warn');
+ item('速度桥话题',on?p.publishers.cmd+' 发布 / '+p.cmd_subs+' 订阅':'未知','');
+ for(const [k,v] of Object.entries(p.processes||{}))item(k,!on?'未知':v?'运行中':'未检测到',on&&v?'ok':'warn');
+ for(const [k,v] of Object.entries(p.errors||{}))item(k,v,'off');
+ chart('chart1',o?a.history:[],false);chart('chart2',o?a.history:[],true);
+ if(seq!==a.seq||!on){seq=a.seq;put('raw',JSON.stringify(p,null,2));$('log').replaceChildren();
+ for(const [t,v] of a.events||[]){const n=add($('log'),'div');add(n,'small',t);n.append(v)}}
+}
+async function poll(){
+ try{const r=await fetch('/api/telemetry',{cache:'no-store',signal:AbortSignal.timeout(1600)});if(!r.ok)throw Error();render(await r.json())}
+ catch{render({message:'本机服务中断',seq:0,online:false,history:[]})}
+ setTimeout(poll,220)
+}
+poll()
+</script></body></html>

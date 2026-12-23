@@ -1,0 +1,126 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Go2 · 图片与位姿同步</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5fa;color:#202740;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header,.row,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{background:#fff;border-bottom:1px solid #dee3ee;padding:13px 3%}
+header b{font-size:19px;letter-spacing:-.5px}header b:before{content:"➤";display:inline-block;background:#5948ca;color:white;padding:3px 9px;border-radius:10px;margin-right:9px}
+nav{margin-left:auto}a,summary{color:#5444bf;text-decoration:none}main{max-width:1600px;margin:auto;padding:16px 3%}
+h1,h2,p{margin:0}h1{font-size:20px}h2{font-size:15px}.row,footer{justify-content:space-between}small,footer{font-size:12px;color:#66728c}
+button,.tag{background:#edeafd;color:#5846bf;border:none;border-radius:8px;padding:6px 11px;font:inherit;font-size:13px}
+button,summary,input{cursor:pointer}button:hover,button.on{background:#5846bf;color:white}.ok{background:#e3f6ef;color:#11745e}.warn{background:#ffeedb;color:#9d4a11}
+section{border:1px solid #dfe4ef;background:white;border-radius:16px;padding:15px;min-width:0}
+.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;margin:12px 0}.panel{display:flex;flex-direction:column;gap:10px}
+.view{background:#101627;position:relative;min-height:300px;flex:1;border-radius:10px;overflow:hidden}
+#photo{position:absolute;width:100%;height:100%;object-fit:contain}#photo:not([src]){display:none}
+#badge{position:absolute;top:12px;left:12px;color:white;background:#111b32cf;padding:5px 12px;border-radius:7px}
+#plot{width:100%;height:clamp(260px,34vh,410px);background:#f6f8fc;border-radius:10px;cursor:crosshair}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.metrics>div{background:#f5f6fb;padding:8px;border-radius:8px;min-width:0}.metrics b{display:block;font-size:clamp(14px,1.3vw,20px)}
+#delta>div{background:#eff9f6}#sync{padding:7px 11px;border-radius:9px;font-size:13px}
+#strip{display:flex;gap:6px;overflow:auto;padding:10px 0;scrollbar-width:thin}#strip button{padding:3px;min-width:80px;font-size:11px}#strip img{width:74px;height:53px;display:block;border-radius:6px}
+input{flex:1;min-width:90px}footer{margin-top:12px}pre{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}
+@media(max-width:950px){.grid{grid-template-columns:1fr}nav{margin:0}.view{aspect-ratio:4/3}main{padding:12px}.metrics{grid-template-columns:repeat(2,1fr)}}
+</style></head>
+<body><header><b>Navigate Planner</b><span class="tag">0.5.5　视觉与位姿</span><nav><a href="http://127.0.0.1:5809/" target="_blank" rel="noopener">底盘遥测 ↗</a><span id="status" class="tag">等待数据</span></nav></header>
+<main><div class="row"><h1>Go2　图片与运动轨迹</h1><small id="run"></small><button id="live" class="on">跟随最新帧</button></div>
+<div class="grid"><section class="panel"><div class="row"><h2>RealSense 彩色图</h2><small id="stamp"></small></div>
+<div class="view"><img id="photo" alt="相机输入"><span id="badge">等待第一张照片</span></div>
+<div class="row"><h2>采图时的机体位姿</h2><span id="quality" class="tag">待同步</span></div>
+<div id="pose" class="metrics"></div><div id="sync"></div></section>
+<section class="panel"><div class="row"><h2>里程计轨迹 · 俯视图</h2><button id="scale">切换至米级</button></div>
+<svg viewBox="0 0 520 310" id="plot" aria-label="点击轨迹点查看对应图片"></svg>
+<div class="row"><small id="legend"></small><small>原点为首个有效位置 · 箭头表示朝向</small></div>
+<div class="row"><h2>相对上一帧</h2><small>前、左、逆时针为正</small></div>
+<div class="metrics" id="delta"></div>
+<small>原始累计值为有效相邻帧间的平面距离之和，包含静止漂移。断流、失配或时钟跳变处分段。</small></section></div>
+<section><div class="row"><h2>照片时间线</h2><small id="count"></small><button id="prev">上一帧</button><input type="range" id="seek" min="1" max="1" value="1" aria-label="切换照片"><button id="next">下一帧</button><small id="pos"></small></div>
+<div id="strip"></div><details><summary>查看当前帧的时间戳、同步依据与原始位姿</summary><pre id="raw"></pre></details></section>
+<footer><span>只读采集 · 图像 ROS 时间戳与里程计估算对齐，不代表硬件曝光同步</span><span id="last"></span></footer></main>
+<script>
+const $=id=>document.getElementById(id),put=(id,v)=>$(id).textContent=v;
+const rows=[],thumbs=[];let pos=0,follow=true,metre=false,run='',serial=0,points=[];
+const f=(n,d=2)=>Number.isFinite(n)?n.toFixed(d):'—';
+function metrics(id,fields){
+ const root=$(id);root.replaceChildren();
+ for(const [name,value] of fields){const div=document.createElement('div'),s=document.createElement('small'),b=document.createElement('b');s.textContent=name;b.textContent=value;div.append(s,b);root.append(div)}
+}
+function draw(){
+ const svg=$('plot');svg.replaceChildren();points=[];
+ function shape(tag,attrs,txt=''){let e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(let k in attrs)e.setAttribute(k,attrs[k]);e.textContent=txt;svg.append(e);return e}
+ const valid=rows.filter(r=>r.pose);
+ if(!valid.length){shape('text',{x:165,y:145,fill:'#687590'},'等待有效配对');return}
+ const origin=valid[0].pose;
+ let span=metre?1:.005;
+ for(const {pose:p} of valid)span=Math.max(span,Math.abs(p.x-origin.x)*1.1,Math.abs(p.y-origin.y)*1.1);
+ const k=126/span,mm=span<.1;
+ put('legend','右 +X　上 +Y　每格 '+(mm?f(42000/k,2)+' mm':f(42/k,3)+' m'));
+ for(let i=-5;i<=5;i++)shape('path',{d:'M'+(260+i*42)+' 15v280 M15 '+(155+i*42)+'h490',stroke:i?'#dfe4f0':'#a4afc8',fill:'none'});
+ shape('text',{x:482,y:145,fill:'#586889'},'+X');shape('text',{x:269,y:25,fill:'#586889'},'+Y');
+ let path='',seg=-1;
+ for(const r of valid){
+  const x=260+(r.pose.x-origin.x)*k,y=155-(r.pose.y-origin.y)*k;
+  path+=(seg===r.segment?'L':'M')+x+' '+y;seg=r.segment;points.push({x,y,id:r.id})
+ }
+ shape('path',{d:path,stroke:'#7164dc','stroke-width':1.5,fill:'none'});
+ for(const {x,y,id} of points)shape('circle',{cx:x,cy:y,r:3,fill:'#6656ce',opacity:.68}).appendChild(document.createElementNS('http://www.w3.org/2000/svg','title')).textContent='#'+id;
+ shape('circle',{cx:260,cy:155,r:5,fill:'#079a7c'});
+ const sel=points.find(p=>p.id===pos);
+ if(sel){
+  const {x,y}=sel;
+  shape('circle',{cx:x,cy:y,r:9,fill:'#fff',stroke:'#5141bc','stroke-width':3});
+  shape('path',{d:'M0 -4H22V-10L37 0 22 10V4H0Z',transform:'translate('+x+' '+y+') rotate('+(-rows[pos-1].pose.yaw)+')',fill:'#5644c7'});
+  shape('text',{x:x+12,y:y-14,fill:'#4234a2','font-size':14,'font-weight':700},'#'+pos)
+ }else shape('text',{x:16,y:24,fill:'#9d4a11'},'此帧缺少位姿')
+}
+$('plot').onclick=e=>{
+ const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('plot').getScreenCTM().inverse());
+ let r=null,d=16;
+ for(const q of points){let v=Math.hypot(q.x-p.x,q.y-p.y);if(v<=d){r=q;d=v}}
+ if(r)select(r.id,false)
+};
+function display(r,src){
+ if(pos)thumbs[pos-1].classList.remove('on');
+ pos=r.id;const p=r.pose,d=r.delta;
+ $('photo').src=src;put('badge','#'+pos+'　'+r.size.join(' × '));put('stamp','相机 ROS · '+new Date(1000*r.camera_stamp).toLocaleTimeString('zh-CN',{hour12:false})+'.'+String(Math.floor(r.camera_stamp*1000)%1000).padStart(3,'0'));
+ metrics('pose',[['X / m',f(p?.x,5)],['Y / m',f(p?.y,5)],['Z / m',f(p?.z,5)],['偏航 / °',f(p?.yaw)]]);
+ metrics('delta',[['前向 / mm',f(d?.forward*1000)],['左向 / mm',f(d?.left*1000)],['转角 / °',f(d?.turn,3)],['原始累计 / m',f(r.distance_m,4)]]);
+ put('quality',p?'估算对齐':'未配对 · '+r.reason);$('quality').className='tag '+(p?'ok':'warn');
+ put('sync',p?'插值跨度 '+f(r.gap_ms)+' ms　最近样本 '+f(r.nearest_ms)+' ms　图像到达延迟 '+f(r.camera_delay_ms,0)+' ms':'缺少可靠的前后样本，此帧不参与轨迹计算');
+ $('sync').className=p?'ok':'warn';put('raw',JSON.stringify(r,null,2));put('pos','#'+pos+' / '+rows.length);
+ const t=thumbs[pos-1];t.classList.add('on');$('seek').value=pos;
+ $('strip').scrollLeft+=t.getBoundingClientRect().left-$('strip').getBoundingClientRect().left-$('strip').clientWidth/2+40;
+ draw()
+}
+function select(i,auto){
+ if(!rows.length)return;
+ follow=auto;$('live').classList.toggle('on',follow);
+ const r=rows[Math.max(1,Math.min(i,rows.length))-1],n=++serial;
+ const im=new Image();im.onload=()=>{if(n===serial)display(r,im.src)};
+ im.onerror=()=>{if(n===serial)put('badge','图片 #'+r.id+' 加载失败，保留上一帧')};im.src='/photo/'+r.id
+}
+$('prev').onclick=()=>select(pos-1,false);$('next').onclick=()=>select(pos+1,false);$('live').onclick=()=>select(rows.length,true);
+$('seek').oninput=e=>select(+e.target.value,false);
+$('scale').onclick=()=>{metre=!metre;put('scale',metre?'切换至自适应':'切换至米级');draw()};
+async function poll(){
+ let wait=350;
+ try{
+  const resp=await fetch('/api/frames?after='+rows.length,{cache:'no-store',signal:AbortSignal.timeout(2500)});
+  if(!resp.ok)throw Error();const a=await resp.json();
+  if(run&&run!==a.session){location.reload();return}run=a.session;put('run',run);
+  const ok=a.state==='采集中'&&a.age<5;
+  put('status',a.replay?'历史回放':ok?'● 实时接收':a.age>=5?'画面停更':a.state);$('status').className='tag '+(ok?'ok':'warn');
+  put('last',a.age==null?'':'最后收图 '+f(a.age,1)+' s 前');
+  for(const r of a.rows){
+   if(r.id!==rows.length+1)throw Error();
+   rows.push(r);const b=document.createElement('button'),img=new Image();img.loading='lazy';img.src='/thumb/'+r.id;b.append(img,'#'+r.id+(r.pose?'':' · 未配对'));b.onclick=()=>select(r.id,false);thumbs.push(b);$('strip').append(b)
+  }
+  if(a.rows.length){
+   put('count','已对齐 '+rows.filter(r=>r.pose).length+' / '+rows.length);
+   $('seek').max=rows.length;if(follow)select(rows.length,true);else{draw();put('pos','#'+pos+' / '+rows.length)}
+  }
+  if(rows.length<a.count)wait=20;else if(a.replay)return
+ }catch{put('status','连接中断 · 当前为历史画面');$('status').className='tag off'}
+ setTimeout(poll,wait)
+}
+poll()
+</script></body></html>

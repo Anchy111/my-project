@@ -52,7 +52,8 @@ ssh -p 4332 -L 5803:localhost:5803 root@172.26.32.187
 
 #pc相机
 
-cd /home/anchy/Work/internav/PC决策可视化 && python ./pc_viewer_traj5.py 
+cd D:\Codex\VLN\转移文档
+python pc_viewer_traj5_fast.py --stats
 
 //pc的rviz
 
@@ -60,6 +61,7 @@ bash ~/Work/Go2-lidar/rviz_go2lidar.sh
 
 //new模型
 cd /root/internav
+conda activate internnav
 python test_server_traj5_viz.py \
   --model_path InternNav/checkpoints/InternVLA-N1-DualVLN-S2extract \
   --ckpt_path InternNav/checkpoints/InternVLA-N1-R3-mix2-m0-LR5e5-s42/checkpoint-4000 \
