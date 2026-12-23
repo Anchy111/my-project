@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Go2 相机预览</title>
+<style>
+body{background:#101820;color:#eef5fa;font:16px system-ui;margin:3vh auto;padding:0 4%;max-width:980px}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font-size:23px}strong{color:#ffce86}main{background:#060c11;display:grid;place-items:center;min-height:38vh;border-radius:12px;margin:12px 0}
+#big{max-width:100%;max-height:60vh}button,a{background:#213747;color:#9cf1df;border:none;padding:9px 14px;border-radius:7px;cursor:pointer;font:inherit}
+nav{display:flex;overflow:auto;gap:8px;margin:14px 0}nav button{padding:4px;font-size:13px}nav img{display:block;width:110px;margin-bottom:4px}
+.active{outline:2px solid #68e0c3;outline-offset:-2px}p,small{color:#aec3d3}
+</style>
+<header><h1>Go2　相机预览</h1><strong id="state">等待上传</strong></header>
+<main><p id="empty">等待第一张相机图片</p><img hidden id="big" alt="Go2 上传画面"></main>
+<footer><span id="detail">仅相机 · 未连接运动控制</span><button id="live">跟随最新帧</button><a hidden id="save" download>保存当前图</a></footer>
+<nav id="strip"></nav><small>最近 12 张 · 点击缩略图暂停跟随 · 时间为 Windows 接收时间</small>
+<script>
+const el=id=>document.getElementById(id), clock=f=>new Date(f.time*1000).toLocaleTimeString('zh-CN',{hour12:false});
+let hold=false,last='',shown='',pending=0,blob='';
+async function show(f){
+ const src='/image/'+f.id+'.jpg';
+ const seq=++pending;
+ if(shown===f.time)return;
+ const response=await fetch(src);
+ if(!response.ok)return;
+ const data=await response.blob();
+ if(seq!==pending)return;
+ shown=f.time;
+ if(blob)URL.revokeObjectURL(blob);
+ blob=URL.createObjectURL(data);
+ el('big').src=blob;el('big').hidden=el('save').hidden=false;el('empty').hidden=true;
+ el('detail').textContent='#'+f.id+'　'+clock(f)+'　'+f.size.join(' × ');
+ el('save').href=blob;el('save').download='go2-'+f.id+'.jpg';
+ for(const b of el('strip').children)b.classList.toggle('active',b.dataset.id==f.id)
+}
+el('live').onclick=()=>{hold=false};
+async function poll(){
+ try{
+ const list=await (await fetch('/history',{cache:'no-store'})).json(),f=list[0];
+ if(!f){el('state').textContent='等待上传';return}
+ const age=Math.floor(Date.now()/1000-f.time);
+ el('state').textContent=age>4?'已停更 '+age+' 秒':hold?'已暂停跟随':'正在接收';
+ el('state').style.color=age>4?'#ffce86':'#68e0c3';
+ if(last!==f.time){
+ last=f.time;
+ el('strip').replaceChildren(...list.map(x=>{
+ let b=document.createElement('button'),img=new Image();
+ img.src='/image/'+x.id+'.jpg';b.dataset.id=x.id;b.append(img,clock(x));b.onclick=()=>{hold=true;show(x)};return b
+ }))
+ }
+ if(!hold)await show(f)
+ }catch{el('state').textContent='预览服务已断开';el('state').style.color='#ffce86'}
+ finally{setTimeout(poll,600)}
+}
+poll()
+</script></html>

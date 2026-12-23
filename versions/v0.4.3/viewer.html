@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Go2 · 连续推理回放</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f6fa;color:#21263e;margin:0 auto;padding:20px 3%;max-width:1360px;font:14px/1.6 system-ui,"Microsoft YaHei"}
+header,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}b{color:#5742b9}header b{font-size:18px}
+small{color:#626a83}section,article{background:white;border:1px solid #e3e5f0;border-radius:16px;padding:16px;margin:14px 0}
+main{display:grid;grid-template-columns:1.35fr 1fr;gap:16px}main article{margin:0;min-width:0}h3{margin:0 0 8px;font-size:15px}
+img{width:100%;display:block;aspect-ratio:4/3;border-radius:10px;margin:10px 0}
+#plot{display:block;width:100%;height:155px;cursor:crosshair}button{border:none;border-radius:8px;padding:8px 12px;background:#edeaff;color:#4935b0;cursor:pointer}
+input{flex:1;min-width:80px;accent-color:#6344cc}.tag,#ins{background:#f2efff;color:#453399;padding:8px 12px;border-radius:10px}
+#review{background:#e8f6f2;color:#176956;padding:12px;border-radius:12px}#note{color:#9c581a}
+table{width:100%;text-align:right;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid #eeeff4}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto}summary{cursor:pointer;color:#5344a7}
+@media(max-width:780px){main{grid-template-columns:1fr}body{padding:10px}section{overflow:auto}}
+</style>
+<header><b>◈ Navigate Planner　/　0.4.3</b><strong id="goal"></strong><span class="tag">离线回放 · 无运动执行</span></header>
+<section><div class="line"><h3>停止概率　<span id="hit"></span></h3><small>紫线　连续推理　　橙点　独立推理　　虚线　50%</small></div>
+<svg id="plot" viewBox="0 0 1000 150" preserveAspectRatio="none" aria-label="点击曲线选择帧"></svg>
+<div class="line"><small>第 1 帧</small><small>横轴为原始帧号，点击曲线或使用方向键切换</small><small>第 41 帧</small></div></section>
+<main><article><div class="line"><b id="num"></b><small id="stamp"></small></div><img id="photo" alt="实拍帧">
+<div class="line"><button id="prev">上一帧</button><input type="range" min="1" max="41" id="slider" aria-label="帧号"><button id="next">下一帧</button><button id="jump">首次停止</button></div></article>
+<article><h3>VLN　/　轨迹预测</h3><p id="ins"></p><strong id="stats"></strong><p id="note"></p>
+<table><thead><tr><th>航点</th><th>前向 cm</th><th>左向 cm</th><th>朝向 °</th></tr></thead><tbody id="points"></tbody></table>
+<small>机器人坐标系，左正右负。预测航点不代表实际运动。</small><p id="base"></p>
+<h3>千问　/　首次停止复核</h3><p id="review"></p><details><summary>当前帧原始记录</summary><pre id="raw"></pre></details></article></main>
+<section><h3>同一照片对照</h3><table><thead><tr><th>帧号</th><th>单帧停止概率</th><th>连续停止概率</th><th>单帧末点角度</th><th>连续末点角度</th></tr></thead><tbody id="compare"></tbody></table></section>
+<script>
+const {meta,rows,first,audit}=/*DATA*/;
+const $=id=>document.getElementById(id),put=(id,v)=>$(id).textContent=v,pct=v=>(100*v).toFixed(v<.001?4:2)+'%',deg=t=>(t*180/Math.PI).toFixed(1);
+const x=i=>10+(i-1)*24.5,y=p=>140-p*130,plot=$('plot');
+function shape(tag,attrs){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in attrs)n.setAttribute(k,attrs[k]);plot.append(n);return n}
+function tab(id,a){const tr=document.createElement('tr');for(const v of a){const d=document.createElement('td');d.textContent=v;tr.append(d)}$(id).append(tr)}
+put('goal',meta.goal);put('ins',meta.instruction);put('hit',first?'· 第 '+first+' 帧首次触发模拟停止':'· 未触发');
+put('review',audit?audit.result.verdict+'　'+audit.result.observation+' '+audit.result.limitations:'未调用');
+shape('line',{x1:10,x2:990,y1:75,y2:75,stroke:'#949bb2','stroke-dasharray':'6 4'});
+if(first)shape('rect',{x:x(first),y:0,width:990-x(first),height:150,fill:'#167e6610'});
+shape('polyline',{points:rows.map(r=>[x(r.frame_id),y(r.raw.stop_prob)].join(',')).join(' '),fill:'none',stroke:'#6946c6','stroke-width':3});
+for(const r of rows){const i=r.frame_id,b=r.baseline;
+ shape('circle',{cx:x(i),cy:y(r.raw.stop_prob),r:3,fill:'#6946c6'});
+ if(b){shape('circle',{cx:x(i),cy:y(b.stop_prob),r:5,fill:'#eb852f'});
+ tab('compare',[i,pct(b.stop_prob),pct(r.raw.stop_prob),deg(b.waypoints[4][2]),deg(r.raw.waypoints[4][2])])}}
+const marker=shape('line',{y1:0,y2:150,stroke:'#087c68','stroke-width':2});
+let pos=1;
+function show(i){
+ pos=Math.min(41,Math.max(1,i));const r=rows[pos-1],d=r.raw;
+ $('slider').value=pos;$('photo').src=r.image;put('num','Go2　#'+pos+' / 41');put('stamp','采集接收 '+new Date(r.received_at).toLocaleTimeString('zh-CN')+'　推理 '+d.infer_time_ms+' ms');
+ marker.setAttribute('x1',x(pos));marker.setAttribute('x2',x(pos));
+ put('stats',['直行','左转','右转'][d.mode]+'　停止 '+pct(d.stop_prob)+'　连续命中 '+r.hits+' 帧');
+ put('note',pos===first?'本帧首次满足连续两帧 ≥ 50%':first&&pos>first?'停止后的延伸回放，仅供观察':r.reset?'首帧重置历史':'保留历史，未达到停止条件');
+ $('points').replaceChildren();d.waypoints.forEach(([a,b,t],j)=>tab('points',[j+1,(100*a).toFixed(1),(100*b).toFixed(1),deg(t)]));
+ put('base',r.baseline?'同图独立推理停止概率 '+pct(r.baseline.stop_prob):'本帧没有独立推理对照');put('raw',JSON.stringify(r,null,2))
+}
+$('prev').onclick=()=>show(pos-1);$('next').onclick=()=>show(pos+1);$('jump').onclick=()=>show(first||1);
+$('slider').oninput=e=>show(+e.target.value);plot.onclick=e=>{const b=plot.getBoundingClientRect();show(1+Math.round(((e.clientX-b.left)*1000/b.width-10)/24.5))};
+document.onkeydown=e=>{if(e.target===$('slider'))return;if(e.key==='ArrowLeft')show(pos-1);if(e.key==='ArrowRight')show(pos+1)};
+show(first||1)
+</script></html>

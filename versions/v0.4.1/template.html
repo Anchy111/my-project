@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>Navigate Planner · 离线调试台</title>
+<style>
+*{box-sizing:border-box}body{font:14px/1.6 system-ui,"Microsoft YaHei";color:#22283e;background:#f5f6fa;margin:0}
+header{background:#fff;border-bottom:1px solid #e6e7ef}header>div,main{max-width:1240px;margin:auto;padding:16px 4%}
+header>div{display:flex;gap:16px;align-items:center;flex-wrap:wrap}b{font-size:17px}b:before{content:"◈ ";color:#6646ce}
+select{margin-left:auto;max-width:100%;border:1px solid #dedfea;border-radius:8px;padding:8px;background:white;color:inherit}
+#meta,small{color:#666f86;font-size:12px}h1{font-size:21px;margin:7px 0}h2{font-size:15px;margin:0 0 14px}
+section{display:grid;grid-template-columns:32% 1fr;gap:26px;margin-top:22px}aside{align-self:start;position:sticky;top:10px;max-height:90vh;overflow:auto}
+article,aside{background:white;padding:16px;border-radius:13px;border:1px solid #e5e7f0}article{margin:0 0 12px;border-left:4px solid var(--c)}
+details{margin:7px 0;overflow-wrap:anywhere}summary{cursor:pointer;color:var(--c,#5940bb);font-weight:600}p{margin:5px 0;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;background:#f6f7fa;padding:12px;font-size:12px;overflow-wrap:anywhere;max-height:340px;overflow:auto}
+nav{padding:12px;background:#efedff;color:#4835a0;border-radius:8px;margin:8px 0;overflow-wrap:anywhere}
+.warn{color:#a63519;background:#fff1e7;padding:7px}.tag{color:var(--c);font-weight:650;margin-right:12px}
+@media(max-width:750px){section{display:block}aside{max-height:30vh;z-index:2;margin-bottom:15px}}
+</style>
+<header><div><b>Navigate Planner</b>离线调试台　/　只读<select aria-label="选择运行" id="runs"></select></div></header>
+<main><h1 id="goal"></h1><div id="meta"></div><div id="errors"></div><section>
+<aside><h2>导航操作</h2><div id="ops"></div></aside>
+<div><h2 id="count"></h2><div id="timeline"></div></div></section></main>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id);
+function add(parent,tag,text='',cls=''){const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n}
+const labels={task:['任务','#52617a'],planner:['规划','#674bc9'],tool:['工具','#006694'],navigation:['导航','#5342c7'],robot:['机器人反馈','#08717a'],verifier:['验收','#087450'],system:['系统','#955419']};
+function render(run){
+ for(const k of ['timeline','errors','ops'])el(k).replaceChildren();
+ const events=run.events,first=events[0],start=first?.payload,ops=new Map();
+ let status='未记录';
+ el('goal').textContent=start?.data?.goal||start?.goal||'目标未记录';
+ for(const msg of run.errors)add(el('errors'),'p',msg,'warn');
+ el('count').textContent='事件时间线　'+events.length;
+ for(const e of events){
+  const p=e.payload,d=p.data??p,t=e.type,k=t.split('.')[0],r=e.round_id;
+  const card=add(el('timeline'),'article'),[title,c]=labels[k]||labels.system;
+  card.style.setProperty('--c',c);
+  add(card,'span','#'+e.sequence+'　'+title,'tag');
+  add(card,'small',[t,e.source,e.occurred_at].filter(Boolean).join(' · '));
+  const bad=p.ignored||p.expired||p.stale||p.late;
+  if(bad||/failed|expired|ignored|stale|late/.test(t)||p.error)add(card,'p','注意 · '+(bad?'忽略或过期':t),'warn');
+  if(p.before||p.after)add(card,'p',(p.before||'—')+' → '+(p.after||'—')+'　'+(p.reason||''));
+  if(!bad)status=p.after??p.state??status;
+  if(d.verdict||d.observation)add(card,'p',[d.verdict,d.observation].filter(Boolean).join(' · '));
+  if(d.frames)add(card,'small','证据帧 '+JSON.stringify(d.frames));
+  if(d.next_instruction)add(card,'p','修正指令　'+d.next_instruction);
+  if(p.command==='start_navigation'||k==='planner'){
+   const message=p.instruction||d.instruction;
+   if(message)add(card,'nav',(e.source==='qwen'||k==='planner'?'规划输出':'导航指令')+'　'+message);
+  }
+  for(const tool of [d.trace?.tools,p.trace?.tools].find(Array.isArray)||[]){
+   const box=add(card,'details');add(box,'summary','工具调用记录 · '+(tool?.name||'参数'));add(box,'pre',JSON.stringify(tool,null,2))
+  }
+  if(!bad){
+   const requested=p.command==='start_navigation';
+   if(requested||k==='navigation'){
+    const round=requested?p.active_round:r;
+    const id=e.operation_id||(p.kind&&round!=null?e.task_id+' / '+round:null);
+    if(id){
+     const prior=ops.get(id)||{};
+     if(prior.done){add(card,'p','操作已结束，迟到更新未应用','warn')}
+     else ops.set(id,{id,round:round??prior.round,ins:p.instruction??prior.ins,
+      state:requested?'已请求':t,done:/completed|ended|failed|cancelled/.test(t),
+      progress:p.progress??prior.progress,duration:p.duration_ms??prior.duration})
+    }
+   }
+  }
+  const det=add(card,'details');add(det,'summary','事件详情');add(det,'pre',JSON.stringify(e,null,2));
+ }
+ el('meta').textContent=[run.id,first?.mode,status,first?.occurred_at].filter(Boolean).join('　·　');
+ if(!ops.size)add(el('ops'),'p','未记录导航操作');
+ for(const op of [...ops.values()].reverse()){
+  const det=add(el('ops'),'details');det.open=true;
+  add(det,'summary','第 '+(op.round??'—')+' 轮 · '+op.state);add(det,'small',op.id);
+  if(op.ins)add(det,'nav',op.ins);
+  if(op.progress!=null)add(det,'p',JSON.stringify(op.progress));
+  if(op.duration!=null)add(det,'small',op.duration+' ms')
+ }
+}
+data.forEach((r,i)=>{add(el('runs'),'option',r.id).value=i});
+el('runs').onchange=()=>render(data[el('runs').value]);render(data[0]);
+</script></html>

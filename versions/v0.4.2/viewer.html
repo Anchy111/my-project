@@ -1,0 +1,67 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:;style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Navigate Planner · 多视角回放</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;background:#f4f5fa;color:#20223b;font:14px/1.55 system-ui,'Microsoft YaHei';max-width:1480px;padding:18px 3%}
+header,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap}b{color:#5941c4;font-size:18px}small{color:#626981}header span{margin-left:auto;background:#e4e0fe;color:#563ab0;padding:5px 14px;border-radius:24px}
+main{display:grid;grid-template-columns:minmax(245px,1fr) minmax(380px,2fr) minmax(245px,1fr);gap:16px;margin:18px 0}
+section,aside,article{background:white;border-radius:16px;padding:16px;border:1px solid #e5e7f0;min-width:0}
+h3{font-size:14px;margin:0 0 10px}p{margin:8px 0}img{width:100%;display:block;border-radius:9px}#photo{aspect-ratio:4/3}
+nav{display:flex;gap:6px;padding:12px 2px;overflow:auto}button{background:white;border:2px solid transparent;border-radius:10px;padding:2px;flex:1;min-width:58px;color:#554a83;cursor:pointer}
+button.active{border-color:#6041db;background:#efebff}button img{aspect-ratio:4/3}
+#plan,#verdict,.alert{border-radius:10px;background:#f1efff;color:#463793;padding:12px;margin-bottom:14px}
+#verdict{background:#e8f7ef;color:#196847}.alert{background:#fff3e3;color:#974f10}
+svg{width:100%;background:#f8f9fc;border-radius:10px}summary{cursor:pointer;color:#5746be}pre{white-space:pre-wrap;max-height:330px;overflow:auto;overflow-wrap:anywhere}
+#list{display:grid;gap:3px}#list button{text-align:left;font-size:13px;padding:6px}
+@media(max-width:1060px){main{grid-template-columns:1fr 2fr}article{grid-column:1/-1}svg{max-height:270px}}
+@media(max-width:690px){main{display:flex;flex-direction:column}section{order:-1}}
+</style>
+<header><b>◈ Navigate Planner</b><strong id="goal"></strong><span>实拍回放 · 未执行运动</span></header>
+<main><aside><h3>01　千问规划</h3><p id="plan"></p><h3>02　VLN 单帧推理</h3><div id="list"></div>
+<hr style="border:0;border-top:1px solid #eee"><h3>03　千问复核</h3><div id="verdict"></div></aside>
+<section><h3 id="title"></h3><img id="photo" alt="Go2 实拍原图"><nav id="thumbs"></nav>
+<small id="stamp"></small><h3>本帧复核意见</h3><p id="comment"></p></section>
+<article><h3>预测轨迹 · 机器人俯视图</h3><svg viewBox="0 0 260 260" id="chart"></svg>
+<small>上方为前进方向 · 网格 25 cm · 箭头为末点朝向</small><p id="metrics"></p>
+<div class="alert" id="notice"></div><details><summary>五点原始数据（米、弧度）</summary><pre id="raw"></pre></details></article></main>
+<footer><small id="foot"></small></footer><details><summary>全部事件与用量</summary><pre id="events"></pre></details>
+<script>
+const events=/*EVENTS*/;
+const $=id=>document.getElementById(id),text=(id,t)=>$(id).textContent=t;
+const payload=t=>events.filter(e=>e.type===t).map(e=>e.payload);
+const task=payload('task.started')[0],plan=payload('planner.completed')[0],pred=payload('navigation.completed'),review=payload('verifier.completed')[0];
+const mode=['直行','左转','右转'],pct=p=>(p.raw.stop_prob*100).toFixed(1)+'%';
+text('goal',task.goal);text('plan',plan.result.instruction);text('verdict',review.result.verdict+' · '+review.result.reason);
+text('foot',events[0].run_id+'　/　独立重置 '+pred.length+' 次　/　千问 '+(plan.usage.total_tokens+review.usage.total_tokens)+' tokens　/　图像来源 '+task.source);
+text('events',JSON.stringify(events,null,2));
+function draw(points){
+ const s=$('chart');s.replaceChildren();
+ function shape(tag,attrs){
+ const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
+ for(const k in attrs)n.setAttribute(k,attrs[k]);s.append(n)}
+ const line=(x1,y1,x2,y2,stroke,w=1)=>shape('line',{x1,y1,x2,y2,stroke,'stroke-width':w});
+ for(let i=-3;i<=3;i++)line(130+i*40,10,130+i*40,250,i?'#dedfee':'#a0a7bc');
+ for(let i=0;i<=5;i++)line(10,220-i*40,250,220-i*40,'#dedfee');
+ let x=130,y=220;
+ shape('circle',{cx:x,cy:y,r:6,fill:'#23233e'});
+ for(const [a,b,t] of points){const u=130-b*160,v=220-a*160;line(x,y,u,v,'#6446d8',3);x=u;y=v;shape('circle',{cx:x,cy:y,r:4,fill:'#6446d8'})}
+ const t=points[4][2],u=x-Math.sin(t)*22,v=y-Math.cos(t)*22;
+ line(x,y,u,v,'#008c76',3);for(const d of [-.5,.5])line(u,v,u+9*Math.sin(t+d),v+9*Math.cos(t+d),'#008c76',3)
+}
+function select(i){
+ const p=pred[i],f=task.frames[i],r=p.raw;
+ $('photo').src=f.image;text('title','Go2　/　原始帧 '+p.frame_id+'　·　'+mode[r.mode]+'　·　停止概率 '+pct(p));
+ text('stamp','Windows 接收于 '+new Date(f.received_at).toLocaleString('zh-CN')+'　'+f.size.join(' × '));
+ text('comment',review.result.per_frame?.find(x=>Number(x.id)===p.frame_id)?.assessment||'无逐帧意见');
+ text('metrics','末点前向 '+p.forward_cm+' cm，'+(p.left_cm>0?'左':'右')+'向 '+Math.abs(p.left_cm)+' cm。相对朝向 '+p.yaw_deg+'°（左正右负）。推理 '+r.infer_time_ms+' ms。');
+ text('notice',(r.stop_prob>=.5?'达到参考客户端单帧停止阈值。':'未达到参考客户端单帧停止阈值。')+'独立回放不累计连续命中，不能判定到达。');
+ text('raw',JSON.stringify(r.waypoints,null,2));draw(r.waypoints);
+ for(const id of ['list','thumbs'])Array.from($(id).children).forEach((n,j)=>n.classList.toggle('active',i===j))
+}
+pred.forEach((p,i)=>{for(const id of ['list','thumbs']){
+ const btn=document.createElement('button');btn.onclick=()=>select(i);
+ if(id==='thumbs'){const img=new Image();img.src=task.frames[i].image;btn.append(img)}
+ btn.append('#'+p.frame_id+(id==='list'?'　'+mode[p.raw.mode]+'　停止 '+pct(p):''));$(id).append(btn)
+}});
+select(0)
+</script></html>

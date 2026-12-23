@@ -4,16 +4,26 @@
 
 ## 版本目录
 
+[V0.4.0 Go2 相机预览](versions/v0.4.0/README.md) 可在 Windows 查看狗端上传的彩色图像，独立于导航和运动客户端。
+
+[V0.3.3 单帧自动纠错](versions/v0.3.3/README.md) 支持千问规划、VLN 推理、改写重试和离线复核。仅限独占测试服务，不执行运动。
+
 换电脑或接手开发时，请先看 [工程交接文档](HANDOFF.md)，其中包含已验证的运行结果、Mac 迁移步骤和 V0.2 下一项任务。
 
 | 版本 | 状态 | 入口 |
 | --- | --- | --- |
 | V0.1 | 已归档。任务状态机、模拟纠错与 7 个回放场景 | [运行说明](versions/v0.1/README.md) |
 | V0.2 | PC 统一入口。千问规划、视觉验收、记忆检索与两轮纠错已联调，运动为模拟 | [运行说明](versions/v0.2/README.md) |
+| V0.3.1 | PC 本机模拟 HTTP 采集、推理帧去重、决策归档与离线图集 | [运行说明](versions/v0.3.1/README.md) |
+| V0.3.2 | PC 供图，真实 traj5 单帧推理、缓存比对和本地回放已验证 | [运行说明](versions/v0.3.2/README.md) |
 
 每个版本独立保存源码、场景、测试和新产生的运行记录。原有日志保留在根目录 `runs/`。下方架构描述完整目标系统，开发顺序见 [实施路线](ROADMAP.md)。
 
 ## 快速运行
+
+**先试 V0.3.1**。进入 `versions/v0.3.1`，首次使用运行 `python -m pip install -r requirements.txt`，再运行 `python main.py`。默认使用本机模拟数据，无需启动机器狗或 GPU 服务器。
+
+### V0.2 千问模拟导航
 
 在仓库根目录打开 PowerShell。首次使用按 [V0.2 说明](versions/v0.2/README.md) 安装依赖并配置密钥。纯离线演示使用 `python main.py --offline`。
 

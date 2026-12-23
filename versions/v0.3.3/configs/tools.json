@@ -1,0 +1,15 @@
+{
+  "read_journey_log": {
+    "description": "读取本任务最近的路程摘要与历史证据帧编号，不接受文件路径。",
+    "parameters": {"type":"object","properties":{},"additionalProperties":false}
+  },
+  "get_frames": {
+    "description": "按可用的历史帧编号取回原图，核实经过的地点或物体。",
+    "parameters": {
+      "type":"object",
+      "properties":{"ids":{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":3}},
+      "required":["ids"],
+      "additionalProperties":false
+    }
+  }
+}

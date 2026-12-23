@@ -1,0 +1,10 @@
+{
+  "task": {"task_id": "uncertain", "goal": "停在 302 门外", "instruction": "前往 302 门外并停下"},
+  "events": [
+    {"round_id": 1, "kind": "navigation_end"},
+    {"round_id": 1, "kind": "stopped"},
+    {"round_id": 1, "kind": "verdict", "verdict": "UNCERTAIN", "frames": [75], "observation": "门牌反光"},
+    {"round_id": 1, "kind": "recheck", "verdict": "UNCERTAIN", "frames": [76], "observation": "补拍后仍无法辨认门牌"}
+  ],
+  "expected": {"state": "MANUAL_REVIEW", "rounds": 1}
+}

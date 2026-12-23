@@ -1,0 +1,9 @@
+{
+  "task": {"task_id": "cancel", "goal": "停在 302 门外", "instruction": "前往 302 门外并停下"},
+  "events": [
+    {"round_id": 1, "kind": "cancel"},
+    {"round_id": 1, "kind": "stopped"},
+    {"round_id": 1, "kind": "verdict", "verdict": "CORRECT", "frames": [51], "observation": "取消后的迟到判断"}
+  ],
+  "expected": {"state": "CANCELLED", "rounds": 1}
+}

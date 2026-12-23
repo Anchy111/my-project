@@ -1,0 +1,15 @@
+{
+  "task": {"task_id": "late", "goal": "停在 302 门外", "instruction": "前往 302 门外并停下"},
+  "events": [
+    {"event_id": "arrival", "round_id": 1, "kind": "navigation_end"},
+    {"event_id": "arrival", "round_id": 1, "kind": "navigation_end"},
+    {"round_id": 1, "kind": "stopped"},
+    {"round_id": 1, "kind": "verdict", "verdict": "INCORRECT", "observation": "到达 303", "frames": [9], "next_instruction": "返回刚经过的 302 门外"},
+    {"round_id": 1, "kind": "navigation_end"},
+    {"round_id": 1, "kind": "verdict", "verdict": "CORRECT", "observation": "上一轮迟到的结果", "frames": [10]},
+    {"round_id": 2, "kind": "navigation_end"},
+    {"round_id": 2, "kind": "stopped"},
+    {"round_id": 2, "kind": "verdict", "verdict": "CORRECT", "observation": "停在 302 门外", "frames": [20]}
+  ],
+  "expected": {"state": "COMPLETED", "rounds": 2}
+}

@@ -1,0 +1,9 @@
+{
+  "task": {"task_id": "direct", "goal": "停在 302 门外", "instruction": "前往 302 门外并停下"},
+  "events": [
+    {"round_id": 1, "kind": "navigation_end"},
+    {"round_id": 1, "kind": "stopped"},
+    {"round_id": 1, "kind": "verdict", "verdict": "CORRECT", "frames": [32], "observation": "门牌 302，机器人位于门外"}
+  ],
+  "expected": {"state": "COMPLETED", "rounds": 1}
+}

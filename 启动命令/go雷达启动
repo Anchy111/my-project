@@ -1,0 +1,71 @@
+ssh unitree@192.168.1.75
+
+//运动
+
+bash ~/wxj/go2lidar_planner/run_go2lidar_motion.sh
+
+//规划
+
+bash ~/wxj/go2lidar_planner/run_go2lidar_planner.sh
+
+//中转
+
+source ~/wxj/dog_env.sh          # 它最后会把 CYCLONEDDS_URI 设成 wlan0 版
+export CYCLONEDDS_URI=file://$HOME/wxj/go2lidar_planner/cyclonedds_eth0.xml
+python3 ~/wxj/vln_router/s2_router.py --ros-args \
+  -p enable_coord:=true -p coord_action_mode:=router \
+  -p coord_goal_mode:=world \
+  -p odom_topic:=/utlidar/robot_odom \
+  -p action_cmd_topic:=/cmd_vel_bridge
+  
+
+
+//前三条一键启动
+bash ~/wxj/go2lidar_planner/run_go2lidar_all.sh
+
+//客户端
+cd ~/xfy/InternNav/scripts/realworld 
+source ~/wxj/dog_env.sh
+export CYCLONEDDS_URI=file://$HOME/wxj/go2lidar_planner/cyclonedds_eth0.xml
+source ~/xfy/InternNav/internnav-env/bin/activate
+python http_internvla_client_traj5.py \
+  --server http://localhost:5803/navigate \
+  --output_mode coord --coord_actions router --enable_motion \
+  --odom_topic /utlidar/robot_odom --frame_id world \
+  --decision_hz 0.5 \
+  --goal_mode auto --goal_pick random \
+  --goal_min_m 0.6 --min_goal_m 0.45 --goal_max_m 2.0 \
+  --goal_stuck_secs 3.0 --goal_stuck_eps_m 0.10 \
+  --unstick_turn_deg 30 --max_stuck 3 --turn_max_actions 2 \
+  --capture_gate stopped --instruction "go to the blue chair"
+  
+  
+#服务器
+  
+cd internav
+conda activate internnav
+python test_server_traj5_viz.py   --model_path InternNav/checkpoints/InternVLA-N1-R3-Traj5-A2   --device cuda:0 --port 5803
+
+#遂穿
+
+ssh -p 4332 -L 5803:localhost:5803 root@172.26.32.187
+
+#pc相机
+
+cd /home/anchy/Work/internav/PC决策可视化 && python ./pc_viewer_traj5.py 
+
+//pc的rviz
+
+bash ~/Work/Go2-lidar/rviz_go2lidar.sh
+
+//new模型
+cd /root/internav
+python test_server_traj5_viz.py \
+  --model_path InternNav/checkpoints/InternVLA-N1-DualVLN-S2extract \
+  --ckpt_path InternNav/checkpoints/InternVLA-N1-R3-mix2-m0-LR5e5-s42/checkpoint-4000 \
+  --device cuda:0 --port 5803
+
+
+//一键启动的不同选项
+仅检查环境	bash ~/wxj/go2lidar_planner/run_go2lidar_all.sh --check
+启动并显示详细输出	bash ~/wxj/go2lidar_planner/run_go2lidar_all.sh --debug

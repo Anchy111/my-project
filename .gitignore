@@ -5,4 +5,6 @@ __pycache__/
 .env.*
 !.env.example
 /runs/
+/versions/v0.4.0/go2-*.jpg
+/versions/v0.4.1/runs/
 /转移文档/
