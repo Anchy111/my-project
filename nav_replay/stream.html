@@ -1,0 +1,70 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self';connect-src 'self';script-src 'unsafe-inline';style-src 'unsafe-inline'">
+<title>连续巡检 · Navigate Planner</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1520px;background:#f3f5fa;color:#192942;font:15px/1.58 "Segoe UI","Microsoft YaHei",sans-serif;padding:2vw}
+header,nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+h2,h3,p{margin:4px 0}b{color:#5143ba}small{color:#52657e}main{display:grid;grid-template-columns:minmax(310px,35%) 1fr;gap:14px}
+article,aside,button,select{padding:12px;border:1px solid #dce1eb;background:white;border-radius:12px;font:inherit;color:inherit}
+article{min-width:0}aside{height:73vh;overflow:auto;padding:6px}button,select{cursor:pointer;padding:7px 12px}
+aside button{display:block;width:100%;text-align:left;border:0;white-space:normal}button:hover,.on{background:#5043c3;color:white}
+#picture{width:100%;max-height:41vh;object-fit:contain;background:#101626;border-radius:10px}
+#status,#pose{background:#dcf6ee;color:#076957;border-radius:9px;padding:7px 12px}#summary{margin-bottom:12px}
+#summary,#note,pre{overflow-wrap:anywhere;white-space:pre-wrap}#note{background:#f2efff;border-radius:8px;padding:10px}pre{max-height:35vh;overflow:auto}
+input{flex:1;min-width:90px}summary{cursor:pointer}#thumbs img{width:19%;margin-right:1%;cursor:pointer}
+@media(max-width:800px){main{display:flex;flex-direction:column}aside{height:24vh}}
+</style>
+<header><h2>Navigate Planner</h2><b>0.6.1　连续巡检</b><span id="status">等待记录…</span><small>真实千问 · 人工移动归档 · 仅模拟 VLN</small></header>
+<article id="summary">正在载入事件。若无法加载，请打开导出的 index.html 查看静态记录。</article>
+<nav><button id="follow" class="on">跟随最新</button><button id="play">从头回放</button><select id="filter"><option value="">所有事件</option><option value="actions">模型与工具</option><option value="navigation">导航变化</option><option value="frames">实拍帧</option></select><input type="range" min="0" value="0" id="seek"><span id="pos"></span></nav>
+<main><aside id="list"></aside><article><h3 id="heading"></h3><img id="picture" hidden alt="归档画面"><div id="thumbs"></div><p id="pose"></p><p id="note"></p><small id="link"></small><details><summary>事件原文与工具参数</summary><pre id="raw"></pre></details></article></main>
+<script>
+const $=id=>document.getElementById(id),put=(id,t)=>$(id).textContent=t;
+let data=[],items=[],following=true,timer=null,index=0;
+const labels={'task.started':'任务开始','task.state_changed':'回放结束','evidence.received':'实拍','planner.requested':'发送巡检','planner.completed':'千问回复','planner.failed':'请求失败','tool.requested':'工具请求','tool.started':'工具执行','tool.completed':'工具返回','tool.failed':'工具拒绝','navigation.requested':'模拟导航申请','navigation.started':'模拟导航开始','navigation.cancelled':'模拟导航取消','inspection.skipped':'跳过批次','inspection.discarded':'丢弃过期回复'};
+function label(e){const p=e.payload;return e.sequence+'　'+(labels[e.type]||e.type)+' '+(p.name|| (p.frame_id?'#'+p.frame_id:p.turn?'第 '+p.turn+' 批':p.reason||''))}
+function frame(id){
+ const e=data.find(x=>x.payload.frame_id===id&&x.type==='evidence.received');
+ $('picture').hidden=!e;
+ if(!e){put('pose','等待首帧');return}
+ if($('picture').dataset.id!=id){$('picture').src='/photo/'+id;$('picture').dataset.id=id}
+ const p=e.payload,m=p.motion;
+ put('pose','#'+id+' · 拍摄 +'+p.offset_s.toFixed(2)+' s　'+(m?m.motion+'　前向 '+m.forward_m+' m　左向 '+m.left_m+' m　转角 '+m.yaw_change_deg+'°':'首帧')+'　偏航 '+p.pose.yaw.toFixed(2)+'°')
+}
+function show(i){
+ if(!items.length)return;
+ index=i;const e=items[i],p=e.payload,prev=data.slice(0,e.sequence);
+ $('seek').value=i;put('pos',(i+1)+' / '+items.length);
+ $('list').querySelector('.on')?.classList.remove('on');
+ const el=$('list').children[i];el.classList.add('on');el.scrollIntoView({block:'nearest'});
+ put('heading',label(e));put('raw',JSON.stringify(e,null,2));
+ const request=prev.filter(x=>x.type==='planner.requested').at(-1);
+ const ids=e.type==='evidence.received'?[]:(p.frames||request?.payload.frames||[]);
+ frame(ids.at(-1)||prev.filter(x=>x.type==='evidence.received').at(-1)?.payload.frame_id);
+ $('thumbs').replaceChildren();
+ for(const id of ids){const im=document.createElement('img');im.src='/photo/'+id;im.title='#'+id;im.onclick=()=>frame(id);$('thumbs').append(im)}
+ const reply=prev.filter(x=>x.type==='planner.completed').at(-1)?.payload;
+ const note=reply?.calls?.map(c=>c.function.name+' '+c.function.arguments).join('\n');
+ const description=p.error||p.reason||p.instruction||p.message||p.arguments&&JSON.stringify(p.arguments)||note||reply?.message||p.goal||'等待千问判断';
+ put('note',(e.type==='planner.completed'&&!p.calls.length?'仅文本回复，未执行工具\n':'')+description);
+ put('link',e.source+' · '+e.occurred_at+' · '+(e.operation_id||e.correlation_id))
+}
+function draw(){
+ const last=data.at(-1);if(!last)return;
+ const frames=data.filter(e=>e.type==='evidence.received'),replies=data.filter(e=>e.type==='planner.completed'),ops=data.filter(e=>['navigation.started','navigation.cancelled'].includes(e.type));
+ put('status',(last.type==='task.state_changed'?'已结束':'正在回放')+' · '+frames.length+'/'+data[0].payload.frame_count+' 帧 · '+replies.length+' 次回复 · '+replies.reduce((n,e)=>n+(e.payload.usage.total_tokens||0),0)+' tokens');
+ put('summary',data[0].payload.goal+'\n'+(ops.at(-1)?.type==='navigation.started'?'模拟运行中':'模拟空闲')+'　启动 '+ops.filter(e=>e.type==='navigation.started').length+' 次　模型停止 '+ops.filter(e=>e.type==='navigation.cancelled'&&!e.payload.reason).length+' 次　异常 '+data.filter(e=>/failed|discarded|skipped/.test(e.type)).length+' 条');
+ const f=$('filter').value;
+ items=data.filter(e=>!f||(f==='frames'?e.type==='evidence.received':f==='navigation'?e.type.startsWith('navigation.'):e.type!=='evidence.received'));
+ $('list').replaceChildren();$('seek').max=Math.max(0,items.length-1);
+ items.forEach((e,i)=>{const b=document.createElement('button');b.textContent=label(e);b.onclick=()=>{pause();show(i)};$('list').append(b)});
+ if(items.length)show(following?items.length-1:Math.min(index,items.length-1));else put('pos','暂无事件')
+}
+function pause(){following=false;$('follow').className='';clearInterval(timer);timer=null;put('play','从头回放')}
+$('filter').onchange=()=>{pause();index=0;draw()};$('follow').onclick=()=>{pause();following=true;$('follow').className='on';draw()};
+$('seek').oninput=()=>{pause();show(+$('seek').value)};
+$('play').onclick=()=>{if(timer)return pause();pause();show(0);put('play','暂停');timer=setInterval(()=>index+1<items.length?show(index+1):pause(),650)};
+async function update(){try{const d=await (await fetch('/events',{cache:'no-store'})).json();if(d.length!==data.length){data=d;draw()}if(data.at(-1)?.type==='task.state_changed')return}catch(err){put('status','连接中断 · 正在重试')}setTimeout(update,450)}
+update()
+</script></html>

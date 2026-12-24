@@ -1,0 +1,83 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self' data:;connect-src 'self';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>终点验收 · Navigate Planner</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1540px;background:#f3f5fa;color:#1a2841;font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;padding:2vw}
+header,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}b{color:#5849bf}small{color:#52627b}h2,h3,p{margin:4px 0}
+article,aside,button,details{background:white;padding:12px;border-radius:12px;border:1px solid #dde3ed;font:inherit;color:inherit;min-width:0}
+button,summary{cursor:pointer}button{padding:7px 12px}button:hover,.on{background:#5144bf;color:white}
+main{display:grid;grid-template-columns:31% minmax(0,1fr);gap:14px}aside{height:69vh;overflow:auto;padding:6px}aside button{display:block;text-align:left;border:none;width:100%}
+#cases{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}#cases button{white-space:pre-line;text-align:left;padding:12px}
+#photos{display:flex;gap:10px}figure{margin:8px 0;flex:1;min-width:0}img{width:100%;max-height:39vh;object-fit:contain;background:#111827;border-radius:9px}
+#msg,#state{background:#e4f4ef;color:#146052;border-radius:8px;padding:8px 12px}#msg,pre{white-space:pre-wrap;overflow-wrap:anywhere}pre{max-height:34vh;overflow:auto}
+input{flex:1}#trace{margin:10px 0;color:#493ca7}
+@media(max-width:820px){main{display:flex;flex-direction:column}aside{height:23vh}#cases{grid-template-columns:1fr 1fr}}
+</style>
+<header><h2>Navigate Planner</h2><b>0.6.1　终点验收</b><span id="state">正在读取记录…</span><small>途中监督关闭 · 真实千问 · 模拟 VLN 与停稳 · 历史实拍</small></header>
+<section id="fallback"><!--LOG--></section>
+<div id="cases"></div>
+<nav><button id="follow" class="on">跟随最新</button><button id="play">从头回放</button><input id="seek" aria-label="事件序号" type="range" min="0" value="0"><span id="pos"></span></nav>
+<main><aside id="list"></aside><article><b id="goal"></b><h3 id="title"></h3><div id="photos"></div><small id="motion"></small><p id="msg">等待模拟导航结束</p><p id="trace"></p><small id="meta"></small><details><summary>事件原文 · 提示词、模型回复及关联编号</summary><pre id="raw"></pre></details></article></main>
+<script>
+const local=/*ARCHIVE*/null;
+const $=id=>document.getElementById(id),put=(id,t)=>$(id).textContent=t;
+const names={'experiment.started':'实验开始','task.started':'场景开始','navigation.requested':'下发英文指令','navigation.started':'模拟导航启动','navigation.completed':'模拟导航正常结束','robot.stopped':'模拟停稳确认','robot.stop_unconfirmed':'停稳未确认','evidence.received':'读取停稳后照片','evidence.requested':'请求补证','verifier.requested':'请求千问验收','verifier.completed':'千问验收回复','verifier.failed':'验收失败','verification.decided':'系统判定','planner.requested':'请求千问纠错','planner.completed':'千问纠错回复','planner.failed':'纠错失败','instruction.validated':'纠错指令通过校验','task.completed':'验收通过','task.state_changed':'场景结束','system.error':'异常','experiment.finished':'实验结束',accepted:'验收通过',insufficient:'证据不足',unresolved:'未通过',blocked:'已阻断',NEED_EVIDENCE:'需要补证',ARRIVED:'到达参考停点',TOO_FAR:'距离过远',WRONG_TARGET:'目标错误'};
+let events=[],index=0,timer=null,following=true;
+function add(el,tag,t){const child=document.createElement(tag);child.textContent=t;el.append(child);return child}
+names['verification.conflict']='运动证据与到达判断冲突';
+function label(e){return e.sequence+'　'+(names[e.type]||e.type)+(e.payload.label?' · '+e.payload.label:'')+(e.source==='qwen_replay'?' · 复用':'')}
+function show(i){
+ if(!events.length)return;
+ index=i;const e=events[i],p=e.payload,task=e.task_id||events.slice(0,i+1).filter(x=>x.task_id).at(-1)?.task_id;
+ const past=events.slice(0,i+1).filter(x=>x.task_id===task);
+ const info=past.find(x=>x.type==='task.started')?.payload,photo=past.filter(x=>x.type==='evidence.received').at(-1)?.payload;
+ put('goal',info?.goal||'四组独立实验');put('title',label(e));put('pos',(i+1)+' / '+events.length);$('seek').value=i;
+ $('photos').replaceChildren();
+ if(photo)for(const id of photo.frames){
+  const box=add($('photos'),'figure','');add(box,'figcaption',(id===photo.frame_id?'验收帧':'参考停点')+' #'+id);
+  const im=add(box,'img','');im.alt='实拍 #'+id;im.src=local?local.images[id]:'/photo/'+id
+ }
+ if(photo?.recent_motion){
+  const m=photo.recent_motion;
+  put('motion','最近 '+m.intervals+' 个间隔 · 前向 '+m.forward_m+' m　左向 '+m.left_m+' m　转角 '+m.yaw_change_deg+'° · 非距门距离');
+ }else put('motion',photo?'偏航 '+photo.pose.yaw.toFixed(2)+'°　相邻位移前向 '+photo.motion.forward_m+' m　左向 '+photo.motion.left_m+' m　'+(photo.offset_from_reference_m==null?'无参考坐标':'距参考点 '+photo.offset_from_reference_m+' m · 容差 '+photo.tolerance_m+' m'):'等待新证据');
+ const last=past.filter(x=>x.type==='verification.decided').at(-1)?.payload;
+ const result=p.result||p;
+ const facts=result.identity?result:last;
+ const features={MATCH:'门型匹配',MISMATCH:'门型不符',UNKNOWN:'未知',AT_DOOR:'已在门前',DISTANT:'仍有距离'};
+ const attrs=facts?.observed||facts;
+ const leaves={ONE:'单扇',TWO:'双扇',UNKNOWN:'门扇数未知'};
+ const approach={THRESHOLD:'门槛近旁',AISLE:'仍有通道',UNKNOWN:'间距未知'};
+ const detail=facts?.identity?['模型观察',leaves[attrs.leaves],approach[attrs.approach],features[facts.identity],features[facts.proximity],facts.outside?'支持门外判断':'门外证据不足'].filter(Boolean).join(' · '):'';
+ put('msg',[names[result.verdict]||names[p.status],detail,result.instruction,p.error||result.reason||p.goal||last?.reason,p.usage? p.latency_ms+' ms · '+p.usage.total_tokens+' tokens':''].filter(Boolean).join('\n')||names[e.type]);
+ put('trace',past.filter(x=>x.type==='verification.decided'||x.type==='instruction.validated').map(x=>x.payload.instruction||('#'+x.payload.frame_id+' '+(x.payload.model_verdict&&x.payload.model_verdict!==x.payload.verdict?'模型'+names[x.payload.model_verdict]+' / 系统':'')+names[x.payload.verdict])).join(' → '));
+ put('meta',e.source+' · '+e.occurred_at+' · 第 '+(e.round_id||0)+' 轮');put('raw',JSON.stringify(e,null,2));
+ const list=$('list'),row=list.children[i];list.querySelector('.on')?.classList.remove('on');row.classList.add('on');
+ if(row.offsetTop<list.scrollTop+list.offsetTop||row.offsetTop+row.offsetHeight>list.scrollTop+list.offsetTop+list.clientHeight)list.scrollTop=row.offsetTop-list.offsetTop-60;
+ [...$('cases').children].forEach(b=>b.className=b.dataset.task===task?'on':'')
+}
+function pause(){following=false;clearInterval(timer);timer=null;put('play','从头回放');$('follow').className=''}
+function draw(){
+ if(events[0].payload.assessment?.startsWith('visual')){
+  document.querySelector('header b').textContent='0.6.1　单图终点验收 · 无参考图和目标坐标';
+  names.ARRIVED='判断已在门前';
+ }
+ const end=events.at(-1).type==='experiment.finished',used=events.filter(e=>e.payload.usage);
+ const reused=used.filter(e=>e.source==='qwen_replay').length;
+ put('state',(end?'已结束':'联调中')+' · '+used.length+' 次模型回复'+(reused?'（含复用 '+reused+' 次）':'')+' · 合计 '+used.reduce((n,e)=>n+(e.payload.usage.total_tokens||0),0)+' tokens');
+ $('cases').replaceChildren();$('list').replaceChildren();
+ for(const name of events[0].payload.cases){
+  const task=events.find(e=>e.payload.label===name)?.task_id;
+  const rows=task?events.filter(e=>e.task_id===task):[],last=rows.at(-1);
+  const b=add($('cases'),'button',name+'\n'+(names[last?.payload.status]||names[last?.type]||'等待中'));
+  b.disabled=!last;b.dataset.task=task;b.onclick=()=>{pause();show(last.sequence-1)}
+ }
+ events.forEach((e,i)=>{add($('list'),'button',label(e)).onclick=()=>{pause();show(i)}});
+ $('seek').max=events.length-1;show(following?events.length-1:index);$('fallback').hidden=true
+}
+$('play').onclick=()=>{if(timer)return pause();pause();show(0);put('play','暂停');timer=setInterval(()=>index+1<events.length?show(index+1):pause(),700)};
+$('follow').onclick=()=>{pause();following=true;$('follow').className='on';show(events.length-1)};
+$('seek').oninput=()=>{pause();show(+$('seek').value)};
+async function update(){try{const rows=local?local.events:await (await fetch('/events',{cache:'no-store'})).json();if(rows.length!==events.length){events=rows;draw()}if(local||events.at(-1)?.type==='experiment.finished')return}catch(err){put('state','加载异常 · '+err.message)}if(!local)setTimeout(update,400)}
+update()
+</script></html>

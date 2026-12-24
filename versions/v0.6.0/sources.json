@@ -1,0 +1,9 @@
+{
+  "demo": ["simulation", "versions/v0.6.0/example/events.jsonl"],
+  "console": ["journal", "versions/v0.5.0/runs/20261223-180549-e0ccc2.db"],
+  "supervision": ["journal", "versions/v0.5.2/runs/20261223-182303-3517e1.db"],
+  "async": ["journal", "versions/v0.5.3/runs/20261223-183424-0947fc.db"],
+  "telemetry": ["telemetry", "versions/v0.5.4/runs/stationary.json"],
+  "sync": ["sync", "versions/v0.5.5/runs/sync-20261223-185159-627c8b/frames.jsonl", 86, 150],
+  "comparison": ["comparison", "versions/v0.5.6/runs/ab-bf07510268/events.jsonl"]
+}

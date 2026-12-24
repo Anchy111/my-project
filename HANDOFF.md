@@ -1,5 +1,27 @@
 # Navigate Planner 工程交接
 
+[第八阶段自主检索](versions/v0.6.1/README.md) 已完成真实千问与模拟 VLN 联调。运行 `python -m nav_replay.review 67aad11eab0f 77b6b10ed508` 可从本机两份日志重建含 C 组失败和补跑的只读报告。新入口为 `nav_planner.acceptance --retrieve`。检索限当前任务，历史帧来自已采集的回放片段。下一轮可重点复测模型是否主动回读笔记及相同画面的判断稳定性。
+
+[v0.6.1 第七阶段](versions/v0.6.1/README.md) 已完成任务管理和短期记忆联调。运行 `python -m nav_replay.review 593d4a2e20de` 从本机日志重建只读报告，不调用模型。新入口为 nav_planner.acceptance --memory，在线需显式开启。上轮模型理由不应被当作新增用户要求。尚未接入真实 VLN、硬件或跨任务检索。
+
+[v0.6.1 第六阶段](versions/v0.6.1/README.md) 关闭途中监督，验收使用当前单图、相对运动与本任务验收摘要。运行 `python -m nav_planner.acceptance --recheck f615ebb0d49d` 可离线复核原始结果。A 组纠错后几乎静止，模型判断却从偏远变成到达。复核已拦截，四组均未确认真实到达。暂缓新增距离判定规则，优先统一任务管理和任务内记忆。
+
+[v0.6.1 第五阶段](versions/v0.6.1/README.md) 的终点验收入口关闭了途中监督。本机用 `python -m nav_replay.review e948dedb259a` 重建四组真实千问报告。正确门组通过，错门与偏远组纠错后仍未通过，不可见组补证后仍不确定。仅模拟 VLN 与停稳反馈，不得将结果视为真实纠偏到达。
+
+保留第五阶段参考点实验用于回归，主线不要求预先提供终点图或坐标。途中巡检保持可选，深度测距留到主系统完成后再评估。
+
+[v0.6.1 第四阶段](versions/v0.6.1/README.md) 的真实千问连续巡检已完成。本机运行 `python -m nav_replay.review 213e42fb8eae` 重建报告。原始归档不提交。模型主动取消一次，最后一次取消由程序清理触发。尚未验收终点或控制真机。
+
+[v0.6.1 第三阶段](versions/v0.6.1/README.md) 已完成四组真实千问与模拟 VLN 联调。本机执行 `python -m nav_replay.review cf26f9247f02 19faad7654bb` 重建报告。规划入口 `python -m nav_planner` 默认脚本替身，VLN 始终模拟。测试命令为 `python -m unittest discover -s tests`。
+
+[v0.6.1 第一阶段](versions/v0.6.1/README.md) 已在原入口增加只读运动估算。执行 `python -m nav_replay sync --motion` 或 `python -m nav_replay comparison --motion`，无须启动 VLN。
+
+当前入口为 [v0.6.0](versions/v0.6.0/README.md)。公共模块在 `nav_replay/`，版本配置和示例在 `versions/v0.6.0/`。保留旧版本用于回归，新增公共模块不通过修改 Python 搜索路径引用历史实现。
+
+在根目录运行 `python -m unittest discover -s tests` 和 `python -m nav_replay demo`。具备本机实验归档时另运行 `python -m nav_replay all --check`。真实日志不随 Git 分发，缺失时按版本说明配置已有本地归档。严禁将演示结果当成真实联调数据。
+
+## 历史记录 · 以下仅适用于 v0.2 及更早的交接
+
 > **V0.2 更新** · 下文保留早期交接记录。模型配置、只读工具及 PC 统一入口已完成，最新说明以 [V0.2 README](versions/v0.2/README.md) 为准。运行 `python main.py --offline` 或 `python main.py --demo --online`。已通过 44 项离线测试。下一步补充现场样本与只读 VLN 观测，继续保留真机运动隔离。
 
 更新于 2026-12-21 · 当前开发目录为 [versions/v0.2](versions/v0.2/README.md) · [架构与分图](README.md) · [开发路线](ROADMAP.md)

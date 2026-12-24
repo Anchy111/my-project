@@ -1,0 +1,165 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self' data:;connect-src 'self';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>任务与记忆 · Navigate Planner</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f3f5fa;color:#192843;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;max-width:1750px;padding:1.6vw}
+header,nav,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,nav,#cases,#goal{margin-bottom:12px}
+h2,h3,p{margin:4px 0}h3{font-size:16px}b{color:#5144bc}small{color:#5d6a81;font-size:13px}
+button,article,details,select{background:white;border:1px solid #dde3ee;border-radius:11px;color:inherit;font:inherit;min-width:0;padding:10px}
+button,summary,select{cursor:pointer}button{padding:7px 11px}button:hover,.on{background:#4b40bd;color:white}#seek{flex:1;accent-color:#5044ba}
+#status,#goal,.tag{background:#e0f5ee;color:#0c695b;border-radius:8px;padding:6px 10px}
+#cases,main{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr))}#cases button{text-align:left;white-space:pre-line}
+main{grid-template-columns:24fr 34fr 42fr}article{padding:13px}article:nth-child(2){border-top:4px solid #188876}article:nth-child(3){border-top:4px solid #5144bc}
+.scroll{max-height:62vh;overflow:auto}#timeline button{display:block;width:100%;text-align:left;border:none;padding:7px;margin:1px 0}
+summary{overflow-wrap:anywhere}details{margin:6px 0;padding:8px 10px}
+.used{border-left:4px solid #1d927c;background:#f0faf7}.local{border-left:4px solid #ccd3de}
+.retrieved{border-left:4px solid #7652c2;background:#f3efff}
+#reads{margin-bottom:12px}#reads button{margin:3px;text-align:left}#reads img{display:block;width:120px;height:76px;object-fit:cover}
+.shots{display:flex;gap:6px;flex-wrap:wrap}.shots figure{margin:0;flex:1;min-width:130px}.shots figure:has(.big){flex-basis:100%}
+#answer,#event,#selection{background:#f2efff;border-radius:9px;padding:9px;margin:8px 0}
+#event{background:#f2f5fa}pre,#answer,#event,#selection{white-space:pre-wrap;overflow-wrap:anywhere}
+pre{font:13px/1.65 Consolas,monospace;max-height:42vh;overflow:auto}
+img{background:#141b2c;border-radius:9px;width:100%;object-fit:contain;max-height:30vh;cursor:zoom-in}img.big{max-height:none;cursor:zoom-out}
+#calls{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}#calls button{font-size:13px;padding:5px 9px}
+@media(max-width:960px){main{display:flex;flex-direction:column}#timeline{max-height:23vh}#cases{grid-template-columns:1fr 1fr}.scroll{max-height:none}}
+</style>
+<header><h2>Navigate Planner</h2><b>0.6.1　任务与短期记忆</b><span id="status">连接中…</span><small>真实千问 · 模拟 VLN 与停稳 · 途中监督关闭</small></header>
+<section id="fallback"><!--LOG--></section>
+<div id="cases"></div><div id="goal">等待任务开始</div>
+<article id="reads" hidden></article>
+<nav><button id="follow" class="on">跟随最新</button><button id="play">从头回放</button><select id="filter"><option value="">全部事件</option><option value="api">千问请求与回复</option><option value="mem">记忆写入</option><option value="nav">导航与停稳</option></select><input type="range" id="seek" min="0" value="0" aria-label="事件进度"><span id="pos"></span></nav>
+<main>
+<article><h3>交互时间线</h3><div id="timeline" class="scroll"></div></article>
+<article><h3 id="count">本地任务记忆</h3><small>绿色为默认提供，紫色为主动检索，灰色为本次未发送。</small><div id="memory" class="scroll"></div></article>
+<article><h3>千问实际请求与回复</h3><div id="calls"></div><div id="request"></div></article>
+</main>
+<article style="margin-top:12px"><h3 id="heading"></h3><div id="event"></div><details><summary>查看事件原文与关联编号</summary><pre id="raw"></pre></details></article>
+<script>
+const local=/*ARCHIVE*/null;
+const $=id=>document.getElementById(id),put=(id,t)=>$(id).textContent=t,format=x=>JSON.stringify(x,null,2);
+const kinds={goal:'用户目标',plan:'初始计划',execution:'执行指令',instruction:'已校验指令',navigation:'导航反馈',stop:'模拟停稳',observation:'照片与相对运动',model_observation:'千问观察',decision:'验收结论',correction:'纠错计划',outcome:'任务结果',conflict:'证据冲突',failure:'异常'};
+const phases={initial:'首次规划',verifier:'终点验收',planner:'纠错规划',retrieve:'自主检索'};
+kinds.keyframes='历史帧目录';kinds.note='千问笔记';
+const tools={get_task_memory:'任务记忆',get_navigation_history:'导航历史',get_journey_summary:'运动摘要',get_keyframes:'帧目录',get_frame:'历史照片',write_memory:'写笔记'};
+function response(c,all){
+ return all.find(e=>e.sequence>c.sequence&&e.correlation_id===c.correlation_id&&/^(retrieval|initial|planner|verifier)\.(completed|failed)$/.test(e.type))
+}
+const states={accepted:'模拟验收通过',unresolved:'未通过',insufficient:'证据不足',blocked:'阻断',planning:'规划中',planned:'已规划',running:'模拟执行中',verifying:'验收中',replanning:'纠错中',waiting_stop:'等待停稳',stopped:'模拟已停稳',supplement:'待补证',evidence:'已取证',ready:'可启动',correct:'待纠错',evaluating:'核对证据',starting:'正在启动',replanned:'已纠错',closed:'结束'};
+const names={'experiment.started':'实验开始','task.started':'任务开始','navigation.requested':'下发指令','navigation.started':'模拟启动','navigation.completed':'模拟导航结束','robot.stopped':'模拟停稳','robot.stop_unconfirmed':'停稳未确认','evidence.received':'读取照片与位姿','evidence.requested':'补充证据','verification.decided':'系统判定','verification.conflict':'证据冲突','instruction.validated':'指令校验通过','task.completed':'任务完成','task.state_changed':'任务结束','system.error':'异常','experiment.finished':'实验结束'};
+function label(e){
+ const p=e.payload,[phase,kind]=e.type.split('.');
+ if(e.type==='memory.saved')return '保存 '+p.item.id+' · '+kinds[p.item.kind];
+ if(e.type==='model.prepared')return '发送 · '+phases[p.phase];
+ if(e.type==='retrieval.completed')return '千问检索回复';
+ if(phase==='tool')return ({requested:'请求',started:'执行',completed:'返回',failed:'失败'}[kind])+' · '+(tools[p.name]||p.name);
+ return names[e.type]||((phases[phase]||phase)+' · '+({requested:'组装',completed:'回复',failed:'失败'}[kind]||kind))
+}
+function add(parent,tag,text){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
+function details(parent,label,value){const box=add(parent,'details','');add(box,'summary',label);add(box,'pre',typeof value==='string'?value:format(value));return box}
+let events=[],rows=[],index=0,follow=true,timer;
+function pause(){clearInterval(timer);timer=null;follow=false;put('play','从头回放');$('follow').className=''}
+function jump(e){pause();$('filter').value='';index=events.indexOf(e);draw()}
+function picture(parent,id){
+ const im=add(parent,'img','');im.alt='当前实拍 #'+id;
+ im.src=local?local.images[id]:'/photo/'+id;im.onclick=()=>im.classList.toggle('big')
+}
+function show(i){
+ if(!rows.length)return;
+ index=i;const e=rows[i],p=e.payload,past=events.slice(0,events.indexOf(e)+1);
+ const task=e.task_id||past.filter(x=>x.task_id).at(-1)?.task_id;
+ const history=past.filter(x=>x.task_id===task&&task);
+ const entries=history.filter(x=>x.type==='memory.saved').map(x=>x.payload.item);
+ const calls=history.filter(x=>x.type==='model.prepared'),selected=calls.at(-1);
+ const req=selected?.payload.body,packet=req?JSON.parse(req.messages[1].content[0].text):null;
+ const sent=packet?.task_memory.records.map(r=>r.id)||[];
+ const retrieved=selected?.payload.retrieved||[];
+ const reads=$('reads');reads.hidden=events[0].payload.assessment!=='memory_tools';reads.replaceChildren();
+ if(!reads.hidden){
+  const actions=history.filter(x=>x.type==='tool.completed'||x.type==='tool.failed');
+  add(reads,'b','当前任务 · 千问主动调用 '+actions.length+' 次　');
+  add(reads,'small','点击记录定位到工具返回或后续请求。目录只含元数据。');
+  const bar=add(reads,'div','');bar.className='line';
+  for(const action of actions){
+   const a=action.payload,r=a.result,photo=r?.frame_id;
+   const next=calls.find(x=>x.sequence>action.sequence&&x.correlation_id===action.correlation_id&&x.payload.body.messages.some(m=>m.role==='tool'&&m.tool_call_id===a.tool_call_id));
+   const delivered=next&&response(next,history);
+   const state=a.error?'被拒绝':!next?'本地返回':delivered?.type.endsWith('.completed')?'已回传并获回复':'已组装';
+   const btn=add(bar,'button',(tools[a.name]||a.name)+' · '+(photo?'#'+photo:r?.written||r?.memory_ids?.join(' / ')||'')+' · '+state);
+   if(photo)picture(btn,photo);
+   btn.onclick=()=>jump(delivered||next||action)
+  }
+ }
+ const list=$('timeline'),row=list.children[i];list.querySelector('.on')?.classList.remove('on');row.classList.add('on');
+ if(row.offsetTop<list.scrollTop+list.offsetTop||row.offsetTop+row.offsetHeight>list.scrollTop+list.offsetTop+list.clientHeight)list.scrollTop=row.offsetTop-list.offsetTop-55;
+ $('seek').value=i;put('pos',(i+1)+' / '+rows.length);
+ const start=history[0]?.payload;
+ put('goal',start?start.label+'　'+start.goal+'　·　'+(states[history.at(-1).payload.task_state]||''):'四组独立任务，短期记忆按任务隔离');
+ [...$('cases').children].forEach(b=>b.className=b.dataset.task===task?'on':'');
+ put('heading','#'+e.sequence+'　'+label(e)+'　·　'+e.source+'　'+e.occurred_at);
+ put('event',p.reason||p.error||p.instruction||p.goal||p.result?.reason||p.item?.data?.reason||p.status||label(e));put('raw',format(e));
+ put('count','本地 '+entries.length+' 条 · 默认 '+sent.length+' · 检索 '+retrieved.length);
+ const memory=$('memory');memory.replaceChildren();
+ for(const m of entries){
+  const used=sent.includes(m.id),data=m.data;
+  const active=retrieved.includes(m.id);
+  const box=details(memory,m.id+' · '+kinds[m.kind]+' · '+(active?(used?'默认及检索':'主动检索'):used?'默认提供':selected&&m.event>selected.sequence?'请求后新增':'本次未选'),m);
+  box.className=active?'retrieved':used?'used':'local';
+  const text=data.text||data.goal||data.instruction||data.reason||data.result?.reason||data.status||(data.frame_id?'实拍 #'+data.frame_id:'');
+  if(text)box.after(Object.assign(document.createElement('small'),{textContent:text.slice(0,115)}));
+ }
+ const panel=$('request');panel.replaceChildren();$('calls').replaceChildren();
+ events.filter(x=>x.task_id===task&&x.type==='model.prepared').forEach((c,j)=>{
+  const btn=add($('calls'),'button',(j+1)+' '+phases[c.payload.phase]);
+  btn.className=c===selected?'on':'';
+  btn.onclick=()=>jump(response(c,events)||c)
+ });
+ if(!selected){add(panel,'small','此时尚未发送请求');return}
+ const result=response(selected,history)?.payload;
+ add(panel,'b',req.model+' · '+phases[selected.payload.phase]+' · '+(selected.payload.frames.length?selected.payload.frames.length+' 张照片':'仅文本'));
+ const shots=add(panel,'div','');shots.className='shots';
+ selected.payload.frames.forEach((id,j)=>{const box=add(shots,'figure','');add(box,'figcaption',(j?'主动检索':'当前实拍')+' #'+id);picture(box,id)});
+ add(panel,'div','默认　'+sent.join(' / ')+'\n检索　'+(retrieved.join(' / ')||'无')).id='selection';
+ const reply=add(panel,'div',result?(result.error||[result.message,result.calls?.map(c=>c.function.name+' '+c.function.arguments).join('\n'),result.result?.verdict,result.result?.instruction,result.result?.reason].filter(Boolean).join('\n')):'该时点尚未收到回复');reply.id='answer';
+ for(const msg of req.messages.filter(m=>m.role==='tool'))details(panel,'已携带的工具结果 · '+msg.tool_call_id,JSON.parse(msg.content));
+ if(packet?.frame_id){
+  const ruling=history.filter(x=>x.type==='verification.decided'&&x.correlation_id===selected.correlation_id).at(-1);
+  if(ruling)add(panel,'b','系统验收 · '+ruling.payload.verdict+'　')
+ }
+ if(result?.usage)add(panel,'small',result.latency_ms+' ms　·　'+result.usage.total_tokens+' tokens');
+ details(panel,'用户消息 · 实际发送的任务记忆与参数',packet);
+ details(panel,'系统提示词',req.messages[0].content);
+ details(panel,'请求体 · 图片编码以帧号和 SHA-256 展示',req);
+ if(result)details(panel,'完整模型回复与用量',result)
+}
+function draw(){
+ if(events[0].payload.assessment==='memory_tools'&&!$('filter').querySelector('[value="tools"]')){
+  add($('filter'),'option','主动检索与写入').value='tools';
+  document.querySelector('header b').textContent='0.6.1　任务记忆 · 自主检索';
+ }
+ const end=events.at(-1).type==='experiment.finished',used=events.filter(e=>e.payload.usage);
+ put('status',(end?'已结束':'联调中')+' · '+used.length+' 次回复 · '+used.reduce((s,e)=>s+e.payload.usage.total_tokens,0)+' tokens');
+ $('cases').replaceChildren();
+ const experiments=events.filter(e=>e.type==='experiment.started');
+ for(const exp of experiments)for(const name of exp.payload.cases){
+  const id=events.find(e=>e.run_id===exp.run_id&&e.payload.label===name)?.task_id,task=id?events.filter(e=>e.task_id===id):[];
+  const last=task.at(-1),state=task.find(e=>e.type==='task.completed'||e.type==='task.state_changed')?.payload.status||last?.payload.task_state;
+  const btn=add($('cases'),'button',name+'　'+(states[state]||'等待中')+'\n'+task.filter(e=>e.type==='memory.saved').length+' 条记忆 · '+task.filter(e=>e.type==='model.prepared').length+' 次请求');
+  if(experiments.length>1){
+   $('cases').style.gridTemplateColumns='repeat(auto-fit,minmax(190px,1fr))';
+   btn.textContent='实验 '+(experiments.indexOf(exp)+1)+'　'+btn.textContent
+  }
+  btn.dataset.task=id;btn.disabled=!id;btn.onclick=()=>jump(last)
+ }
+ const f=$('filter').value;rows=events.filter(e=>!f||(f==='tools'?e.type.startsWith('tool.'):f==='api'?e.type==='model.prepared'||/^(retrieval|initial|verifier|planner)\.(completed|failed)$/.test(e.type):f==='mem'?e.type==='memory.saved':/^(robot|navigation)\./.test(e.type)));
+ $('timeline').replaceChildren();$('seek').max=Math.max(0,rows.length-1);
+ rows.forEach((e,i)=>{add($('timeline'),'button',e.sequence+'　'+label(e)).onclick=()=>{pause();show(i)}});
+ if(rows.length)show(follow?rows.length-1:Math.min(index,rows.length-1));
+ $('fallback').hidden=true
+}
+$('filter').onchange=()=>{pause();index=0;draw()};
+$('follow').onclick=()=>{pause();follow=true;$('follow').className='on';draw()};
+$('play').onclick=()=>{if(timer)return pause();pause();show(0);put('play','暂停');timer=setInterval(()=>index+1<rows.length?show(index+1):pause(),550)};
+$('seek').oninput=()=>{pause();show(+$('seek').value)};
+async function update(){try{const list=local?local.events:await(await fetch('/events',{cache:'no-store'})).json();if(events.length!==list.length){events=list;draw()}if(local||events.at(-1)?.type==='experiment.finished')return}catch(e){put('status','加载异常 · '+e.message)}if(!local)setTimeout(update,400)}
+update()
+</script></html>

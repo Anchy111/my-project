@@ -1,0 +1,2 @@
+{"task_id":"demo","round_id":1,"event_id":"a","source":"replay","kind":"navigation.completed","data":{},"after":"STOPPING","reason":"模拟导航结束，等待停稳反馈"}
+{"task_id":"demo","round_id":1,"event_id":"b","source":"replay","kind":"robot.stop_unconfirmed","data":{},"after":"STOP_UNCONFIRMED","reason":"模拟反馈超时，不进行验收"}
