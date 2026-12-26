@@ -1,5 +1,7 @@
 # Navigate Planner 工程交接
 
+Mac 接手请先读 [macOS 交接指南](HANDOFF_MAC.md)。下文的运行编号指原开发机上的本地记录。迁移时重新创建 Python 环境，按需单独移交获准使用的归档。历史阶段的状态以最新阶段说明为准。
+
 [第十七阶段](versions/v0.6.1/README.md) 入口为 `nav_planner.walk`。现场记录 `runs/v0.6.1/ae06d2a59f78/index.html` 是只读联调，未发运动命令。用户已要求停止现场雷达检查，未改狗端雷达配置。请勿把离线短段测试计为已完成的真机行走。
 
 [第十六阶段](versions/v0.6.1/README.md) 使用 `nav_planner.live_endpoint`。本机 `runs/v0.6.1/` 下的 `20e8c5d5d37b` 记录重新导航，`0752081f6f53` 记录一次真机右转与复验。各自的 index.html 可离线打开。后者只验收朝向，状态为 unresolved，无第二次动作。S2 收到停止请求后原规划目标不会恢复。下次真机试验需重新确认现场条件和推理实例独占。未开放直行、连续调整或自动轨迹执行。
