@@ -9,7 +9,7 @@ from test_retrieval import call,tool_reply
 
 
 def run_choice(actions,verdict="TOO_FAR"):
-    loop = setup([.8]*8,verdict)
+    loop = setup([.9]*8,verdict)
     loop.cfg = configuration(motion_choice=True)
     original = loop.client.transport
     def answer(body,timeout):

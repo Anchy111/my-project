@@ -21,7 +21,7 @@ summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;backgroun
 <p id="goal"></p><div id="instruction"></div><p id="error"></p>
 <div class="grid"><section><h2 id="frame">等待相机输入</h2><img id="photo" alt="等待 Go2 彩色图像">
 <div id="steps"></div><p id="pose"></p><small id="stamp"></small></section>
-<section><h2>停止概率 · 连续两帧 ≥ 50% 记为停止建议</h2>
+<section><h2>停止概率 · 连续两帧满足阈值记为停止建议</h2>
 <div id="prob">—</div><p id="timing"></p><canvas width="500" height="300" id="plot"></canvas>
 <small>预测轨迹 · 机体朝上，左为正 · 圆点为起点</small><table id="points"></table></section></div>
 <section><h2 id="count">交互与任务记忆</h2><div id="trace"></div></section><div id="fallback"><!--LOG--></div></main>
@@ -57,7 +57,7 @@ function show(){
  const age=(Date.parse(input.occurred_at)-Date.parse(row.received))/1000;
  $("stamp").textContent="相机时间 "+row.camera_stamp+" · 插值间隔 "+fmt(row.gap_ms,1)+" ms"+
  (Number.isFinite(age)?" · PC 收图到读取 "+fmt(age,2)+" s":"");
- $("prob").textContent=d?fmt(d.stop_prob*100,2)+"%　·　连续 "+d.hits+" 帧":"—";
+ $("prob").textContent=d?fmt(d.stop_prob*100,2)+"%　·　"+(d.stop_threshold!=null?"阈值 > "+d.stop_threshold*100+"%":"历史阈值 ≥ 50%")+"　·　连续 "+d.hits+" 帧":"—";
  $("timing").textContent=d?(d.reset?"重置历史":"延续历史")+"　模式 "+d.mode+"　推理往返 "+d.latency_ms+" ms":"尚无有效预测";
  plot(d?.waypoints||[]);
 }

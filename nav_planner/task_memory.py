@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 
 from nav_replay.events import redact
+from .traj5 import STOP_THRESHOLD
 
 
 @dataclass
@@ -39,6 +40,8 @@ TRANSITIONS = {
     "navigation.requested": ({"ready"}, "starting"),
     "navigation.started": ({"starting"}, "running"),
     "navigation.prediction": ({"running"}, "running"),
+    "s2.requested": ({"running"}, "walking"),
+    "s2.finished": ({"walking"}, "running"),
     "walk.requested": ({"running"}, "walking"),
     "walk.finished": ({"walking"}, "running"),
     "task.cancelled": ({"new","planning","planned","ready","starting","running","walking","waiting_stop","stopped","evidence","verifying","evaluating","decided","correct","replanning","replanned","turning","accepted","supplement","held"}, "closed"),
@@ -73,6 +76,7 @@ FIELDS = {
     "shadow.prediction": ("prediction", ("frame_id","pose","stop_prob","waypoints","mode","stop_candidate")),
     "shadow.ended": ("inference_end", ("reason","frames","motion_sent")),
     "navigation.completed": ("navigation", ("status","simulation")),
+    "s2.finished": ("travel", ("delta","stamp","frame_id")),
     "walk.finished": ("travel", ("delta","stamp","frame_id")),
     "task.cancelled": ("outcome", ("status","reason")),
     "robot.stopped": ("stop", ("confirmed","simulation","marker")),
@@ -92,7 +96,7 @@ FIELDS = {
 
 
 class TaskManager:
-    def __init__(self, task_id, *, live_angles=(), walk_budget=0):
+    def __init__(self, task_id, *, live_angles=(), walk_budget=0, allow_s2=False):
         self.memory = TaskMemory(task_id)
         self.state = "new"
         self.operation = None
@@ -108,6 +112,8 @@ class TaskManager:
         self.remaining=walk_budget
         self.walked_ops=set()
         self.prediction=None
+        self.allow_s2=allow_s2
+        self.s2_frame=0
 
     def apply(self, task_id, kind, payload, *, seq, source, round_id, operation, correlation):
         if self.state == "closed" or task_id != self.memory.task_id:
@@ -160,11 +166,21 @@ class TaskManager:
                 self.after_turn=payload["stamp"]
             if kind=="navigation.prediction":
                 self.prediction=(operation,payload.get("frame_id"),payload.get("stop_prob"))
+            if kind=="s2.requested":
+                frame=payload["frame_id"]
+                if (not self.allow_s2 or not self.prediction or self.prediction[:2]!=(operation,frame)
+                        or not 0 <= self.prediction[2] <= STOP_THRESHOLD or frame<=self.s2_frame):
+                    raise ValueError("S2 操作未授权或预测无效")
+                self.s2_frame=frame
+            if kind=="s2.finished":
+                if not payload["camera_stamp"]>payload["stamp"]>0 or payload["frame_id"]<=self.s2_frame:
+                    raise ValueError("S2 缺少停稳后照片")
+                self.after_turn=payload["stamp"]
             if kind=="walk.requested":
                 distance=payload["distance"]
                 if (operation in self.walked_ops or not operation or not .12<=distance<=min(.30,self.remaining)
                         or not self.prediction or self.prediction[:2]!=(operation,payload["frame_id"])
-                        or not 0<=self.prediction[2]<.5 or not abs(payload["bearing"])<=12):
+                        or not 0 <= self.prediction[2] <= STOP_THRESHOLD or not abs(payload["bearing"])<=12):
                     raise ValueError("过期、重复、超范围或停止建议后的行走请求")
                 self.walked_ops.add(operation)
                 self.remaining-=distance

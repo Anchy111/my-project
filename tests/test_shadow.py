@@ -45,7 +45,7 @@ class ShadowTests(unittest.TestCase):
                      for i in range(1, 6)]
 
     def test_history_and_stop(self):
-        api = Service([.9,.1,.5,.6])
+        api = Service([.9,.1,.81,.9])
         self.runner.execute(self.rows, Traj5(api), None)
         self.assertEqual(len(api.posts), 4)
         self.assertIn(b'"reset": true', api.posts[0])
@@ -54,6 +54,14 @@ class ShadowTests(unittest.TestCase):
         self.assertNotIn("task.completed", [e["type"] for e in self.runlog.events])
         self.assertIn("stop_candidate", render({"shadow":self.runlog}))
         self.assertEqual(self.runner.manager.memory.entries[-1]["data"]["reason"],"stop_candidate")
+
+    def test_strict_threshold_and_reset(self):
+        api = Service([.79, .81, .8, .8000000000000002, .95])
+        client = Traj5(api)
+        client.begin(routes("single")[0], expected=None)
+        rows = [client.step(JPEG) for _ in range(5)]
+        self.assertEqual([r["hits"] for r in rows], [0, 1, 0, 1, 2])
+        self.assertEqual([r["stop_candidate"] for r in rows], [False]*4 + [True])
 
     def test_limit(self):
         self.runner.execute(self.rows[:1], Traj5(Service([.9])), None)

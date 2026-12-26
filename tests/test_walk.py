@@ -66,7 +66,7 @@ class Models:
 class WalkTests(unittest.TestCase):
     def test_no_blind_forward(self):
         for p, pts in [
-            (0.5, [[1, 0, 0]]),
+            (0.81, [[1, 0, 0]]),
             (0.1, [[0, 0, 0.4]]),
             (0.1, [[-0.3, 0, 0]]),
             (0.1, [[0.3, 0.2, 0]]),

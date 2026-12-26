@@ -45,7 +45,7 @@ def setup(probabilities, verdict="TOO_FAR"):
 
 class LoopTests(unittest.TestCase):
     def test_retry_and_isolation(self):
-        run = setup([.7]*8)
+        run = setup([.9]*8)
         self.assertEqual(run.play(),["unresolved","unresolved"])
         def payloads(name):
             return [e["payload"] for e in run.run.events if e["type"]==name]
@@ -59,12 +59,12 @@ class LoopTests(unittest.TestCase):
         self.assertNotIn("base64",run.journal.getvalue())
 
     def test_supplement_no_reset(self):
-        run = setup([.7]*4,"NEED_EVIDENCE")
+        run = setup([.9]*4,"NEED_EVIDENCE")
         self.assertEqual(run.play(),["insufficient"]*2)
         self.assertEqual(sum(e["type"]=="navigation.started" for e in run.run.events),2)
 
     def test_offline_restore(self):
-        run = setup([.8]*8)
+        run = setup([.9]*8)
         run.play()
         log = Mock()
         log.open.return_value = io.StringIO(run.journal.getvalue())
@@ -77,7 +77,7 @@ class LoopTests(unittest.TestCase):
             restore_loop(log,run.archive)
 
     def test_no_reuse_on_missing_evidence(self):
-        run = setup([.1]*6+[.8,.8]+[.1]*6+[.8,.8])
+        run = setup([.1]*6+[.81,.9]+[.1]*6+[.81,.9])
         self.assertEqual(run.play(),["blocked"]*2)
         self.assertFalse(any(e["type"]=="evidence.received" for e in run.run.events))
 
@@ -87,7 +87,7 @@ class LoopTests(unittest.TestCase):
         self.assertFalse(any(e["type"]=="verifier.requested" for e in run.run.events))
 
     def test_conflicting_cache(self):
-        run = setup([.8]*8)
+        run = setup([.9]*8)
         run.expected = 3
         self.assertEqual(run.play(),["blocked"]*2)
         self.assertFalse(any(e["type"]=="navigation.sent" for e in run.run.events))

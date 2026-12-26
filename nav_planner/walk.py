@@ -17,11 +17,11 @@ from .go2_adapter import Walk, session
 from .live_endpoint import LiveEndpoint, available, config
 from .qwen import Qwen
 from .task_memory import TaskManager
-from .traj5 import Traj5, exchange, stamp
+from .traj5 import STOP_THRESHOLD, Traj5, exchange, stamp
 
 
 def leg(prediction, remaining):
-    if prediction["stop_candidate"] or not 0 <= prediction["stop_prob"] < 0.5:
+    if prediction["stop_candidate"] or not 0 <= prediction["stop_prob"] <= STOP_THRESHOLD:
         raise ValueError("停止建议未解除")
     for index, (x, y, heading) in enumerate(prediction["waypoints"], 1):
         length = math.hypot(x, y)
@@ -141,7 +141,7 @@ class WalkTask(LiveEndpoint):
             self.inspect(row, prediction, space, "雷达检测到近距障碍，禁止下发运动")
         if not self.armed:
             self.inspect(row, prediction, space, "只读现场检查结束，未开放运动")
-        if not prediction["stop_candidate"] and any(p["stop_prob"] >= 0.5 for p in predictions):
+        if not prediction["stop_candidate"] and any(p["stop_prob"] > STOP_THRESHOLD for p in predictions):
             self.emit("manager", "navigation.hold", dict(reason="停止概率跨过阈值，保持静止并追加两帧"))
             pair, events = self.sample("停止建议复核")
             row = pair[-1]
@@ -159,7 +159,7 @@ class WalkTask(LiveEndpoint):
             status = "stop_candidate"
             moved = False
         else:
-            if any(p["stop_prob"] >= 0.5 for p in predictions):
+            if any(p["stop_prob"] > STOP_THRESHOLD for p in predictions):
                 raise ValueError("停止建议不一致，保持静止")
             command, slot = leg(prediction, self.manager.remaining)
             required = 0.65 + command.distance

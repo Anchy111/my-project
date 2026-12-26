@@ -53,7 +53,7 @@ class Nav:
 
     def step(self, raw):
         self.hits += 1
-        return dict(stop_prob=0.8, hits=self.hits, ts=self.hits, stop_candidate=self.hits >= 2)
+        return dict(stop_prob=0.81, hits=self.hits, ts=self.hits, stop_candidate=self.hits >= 2)
 
 
 class LiveTests(unittest.TestCase):
@@ -153,7 +153,7 @@ class LiveTests(unittest.TestCase):
                     yaw_rate=0,
                     remote_idle=True,
                     error_code=100,
-                    violations=[],
+                    violations=["remote_override"] if fault == "remote" and ts == 20 else [],
                     delta=dict(turn=-12 if command else 0, forward=0, left=0),
                 ),
             )
@@ -164,6 +164,13 @@ class LiveTests(unittest.TestCase):
             )
             ok = task.play()
             self.assertEqual(ok, not fault, task.run.events[-3:])
+            if fault == "remote":
+                self.assertEqual(task.manager.assessments, 0)
+                self.assertEqual(moves, [])
+                self.assertTrue(any(e["type"] == "system.error" and "遥控接管" in e["payload"]["error"]
+                                    for e in task.run.events))
+                self.assertFalse(any(e["type"] == "verifier.requested" for e in task.run.events))
+                return
             self.assertEqual(task.manager.assessments, 1 if fault or kind == "stop_motion" else 2)
             self.assertEqual(moves, ["right15"] if kind == "turn_relative" else [])
             self.assertNotIn("base64", (Path(path) / "events.jsonl").read_text(encoding="utf8"))
@@ -173,6 +180,9 @@ class LiveTests(unittest.TestCase):
         for kind in ("turn_relative", "restart_navigation", "stop_motion"):
             with self.subTest(kind=kind):
                 self.simulate(kind)
+
+    def test_remote_override_during_stop_check(self):
+        self.simulate("turn_relative", "remote")
 
     def test_bad_evidence(self):
         for mode in ("missing", "late"):

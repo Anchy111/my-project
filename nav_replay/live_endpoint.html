@@ -19,8 +19,8 @@ article{border-left:3px solid #42a99d;padding:8px 14px;margin:12px 0;background:
 <header><h1>Navigate Planner　/　终点纠错</h1><span id="mode">连接中</span></header>
 <main><div><section><h2 id="goal">等待 Go2 与推理服务</h2><small id="scope"></small>
 <div id="status">正在读取任务…</div><div id="images"></div><div id="strip"></div>
-<div id="metrics">等待同步位姿</div></section>
-<section><h2 id="title">VLN 推理 · 不下发行走轨迹</h2><p id="nav"></p><div id="pred"></div>
+<div id="metrics">等待同步位姿</div><b id="motion">本轮尚无运动回执</b></section>
+<section><h2 id="title">VLN 推理 · 不下发行走轨迹</h2><p id="nav"></p><div id="pred"></div><article id="s2" hidden></article><div id="history"></div>
 <div id="walk" hidden><article id="lidar"></article><b id="leg"></b><svg viewBox="0 0 510 180" width="100%" aria-label="机身坐标轨迹">
 <path stroke="#bfd0db" d="M20 90H485 M30 15V165 M240 15V165 M450 15V165"/>
 <g fill="#48617e" font-size="12"><text x="12" y="12">左</text><text x="18" y="178">0</text><text x="223" y="178">0.5m</text><text x="438" y="178">1m</text><text x="455" y="82">前</text></g>
@@ -65,11 +65,44 @@ function show(e){
  if(k==='inspection.completed')$('choice').textContent='千问现场观察 · '+p.result.reason
  if(k==='task.cancelled'){done=true;$('status').textContent=p.reason}
  }
+ if(e.mode==='s2'){
+  $('s2').hidden=false
+  if(k==='task.started'){
+   $('title').textContent='S2 导航 · 预测与真实反馈'
+   $('scope').textContent='真实 S2 目标导航 · 停稳复拍 · 最多一次纠错'
+   $('s2').textContent='等待 VLN 决策'
+  }
+  if(k==='s2.postcheck'){
+   $('motion').textContent='中止后独立复查 · 机身静止 · 未确认到达'
+   $('s2').textContent='上次行走因进度不足已中止 · 未自动重启'
+  }
+  if(k==='s2.requested')$('s2').textContent='正在核对第 '+p.frame_id+' 帧的决策位姿'
+  if(k==='s2.selected')$('s2').textContent='选中 P'+p.slots[0]+' · 世界坐标 '+p.world.slice(0,2).map(x=>x.toFixed(2)).join(', ')+' m'
+  if(k==='motion.started'&&p.target_world)$('motion').textContent='已发送 S2 目标，等待规划器回执'
+  if(k==='s2.accepted')$('motion').textContent='S2 已切换至 PLANNER'
+  if(k==='s2.progress')$('s2').textContent='距本段目标 '+p.remaining.toFixed(2)+' m · 速度 '+p.speed.toFixed(2)+' m/s · '+p.elapsed.toFixed(1)+' s'
+  if(k==='s2.stopped')$('motion').textContent='S2 已回报 STOP，等待机身停稳'
+  if(k==='s2.finished')$('motion').textContent='已停稳复拍 · 前移 '+p.delta.forward.toFixed(2)+' m · 左移 '+p.delta.left.toFixed(2)+' m'
+  if(k==='navigation.completed')$('s2').textContent=p.motion_sent?'本轮已执行 S2 导航，等待验收':'本轮连续停止建议，未发送行走目标'
+  if(k==='task.cancelled'){done=true;$('status').textContent=p.reason}
+ }
  if(k==='navigation.started')$('nav').textContent=p.instruction
- if(k==='navigation.prediction')$('pred').textContent='第 '+e.round_id+' 轮 · #'+p.frame_id+'　停止概率 '+(100*p.stop_prob).toFixed(1)+'%　连续 '+p.hits+'/2　'+p.latency_ms+' ms'
+ if(k==='navigation.prediction')$('pred').textContent='第 '+e.round_id+' 轮 · #'+p.frame_id+'　停止概率 '+(100*p.stop_prob).toFixed(1)+'%　'+(p.stop_threshold!=null?'阈值 > '+p.stop_threshold*100+'%　':'')+'连续 '+p.hits+'/2　'+p.latency_ms+' ms'
+ if(k==='navigation.prediction'&&e.mode!=='walk'){
+  const line=document.createElement('article'),wp=p.waypoints?.[4]
+  const extra=wp?' · P5 前向 '+wp[0].toFixed(2)+' m，左向 '+wp[1].toFixed(2)+' m':''
+  line.textContent='#'+p.frame_id+' · '+(100*p.stop_prob).toFixed(1)+'% · '+(p.stop_candidate?'连续停止建议':'轨迹预测')+extra
+  $('history').prepend(line)
+ }
+ if(k==='motion.started'&&!p.target_world)$('motion').textContent=p.target_deg?'已启动原地转向 · 目标 '+p.target_deg+'°':'已启动行走'
+ if(k==='motion.zero')$('motion').textContent='已发零速度，等待停稳确认'
+ if(k==='motion.settled')$('motion').textContent='已收到停稳反馈'
+ if(k==='turn.confirmed')$('motion').textContent='原地转向 · 目标 '+p.angle_deg+'° · 实测 '+p.delta.turn.toFixed(2)+'° · 已停稳复拍'
+ if(k==='service.finished'&&p.violations?.includes('remote_override'))$('motion').textContent='检测到遥控接管 · 本次取证失效'
  if(k==='camera.received'){
+ if(p.purpose==='中止后独立静止复查'&&!first)first=last
  last=p;let t=new Image();t.src=src(p.frame_id);t.title='#'+p.frame_id+' '+p.purpose;t.onclick=()=>$('images').replaceChildren(photo(p,p.purpose))
- $('strip').append(t);$('images').replaceChildren(...(first&&first!==p?[photo(first,'首次验收')]:[]),photo(p,p.purpose))
+ $('strip').append(t);$('images').replaceChildren(...(first&&first!==p?[photo(first,first.purpose==='S2 执行与复拍'?'执行前':'首次验收')]:[]),photo(p,p.purpose))
  }
  if(k==='evidence.received'&&!first)first=last
  if(p.delta){const a=p.delta;$('metrics').textContent='偏航变化 '+a.turn.toFixed(2)+'°　前移 '+(a.forward*100).toFixed(1)+' cm　左移 '+(a.left*100).toFixed(1)+' cm'}

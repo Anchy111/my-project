@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import http.client
 import json
 import os
+from pathlib import Path
 import re
 import time
 
@@ -73,10 +74,33 @@ def parse(data):
         raise ModelError("模型响应不完整或格式错误") from None
 
 
-def post(body, timeout):
+KEY_FILE = Path(__file__).resolve().parents[1] / ".env"
+
+
+def api_key():
+    """Environment wins. Read one literal assignment, never evaluate shell code."""
     key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
-    if not key or not key.isascii() or not key.isprintable():
-        raise ModelError("请配置本地 DASHSCOPE_API_KEY")
+    if not key:
+        try:
+            lines = KEY_FILE.read_text(encoding="utf-8-sig").splitlines()
+        except FileNotFoundError:
+            lines = []
+        except (OSError, UnicodeError):
+            raise ModelError("无法读取项目根目录 .env") from None
+        for line in lines:
+            name, sep, value = line.partition("=")
+            if sep and name.strip() == "DASHSCOPE_API_KEY":
+                key = value.strip()
+                if len(key) >= 2 and key[0] == key[-1] and key[0] in ("'", '"'):
+                    key = key[1:-1]
+                break
+    if not key or not key.isascii() or not key.isprintable() or " " in key:
+        raise ModelError("请在环境变量或项目根目录 .env 配置 DASHSCOPE_API_KEY")
+    return key
+
+
+def post(body, timeout):
+    key = api_key()
     conn = http.client.HTTPSConnection("dashscope.aliyuncs.com", timeout=timeout)
     try:
         conn.request("POST", "/compatible-mode/v1/chat/completions",

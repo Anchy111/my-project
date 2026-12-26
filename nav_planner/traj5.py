@@ -6,6 +6,8 @@ import math
 import time
 from uuid import uuid4
 
+STOP_THRESHOLD = 0.8
+
 
 def exchange(path, body=None, content_type=None):
     conn = http.client.HTTPConnection("127.0.0.1", 5803, timeout=90 if body else 6)
@@ -102,9 +104,9 @@ class Traj5:
                     raise ValueError(f"服务器 {name} 数组无效或与回读结果不同")
                 extra[name] = values
         self.count += 1
-        self.hits = self.hits + 1 if result["stop_prob"] >= .5 else 0
+        self.hits = self.hits + 1 if result["stop_prob"] > STOP_THRESHOLD else 0
         self.ready = self.hits < 2
-        return dict(ts=self.ts, reset=reset, latency_ms=elapsed, hits=self.hits,
+        return dict(ts=self.ts, reset=reset, latency_ms=elapsed, stop_threshold=STOP_THRESHOLD, hits=self.hits,
                     stop_candidate=not self.ready, mode=result["mode"],
                     waypoints=result["waypoints"], stop_prob=result["stop_prob"], **extra)
 

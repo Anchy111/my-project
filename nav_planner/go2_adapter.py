@@ -5,12 +5,14 @@ from dataclasses import dataclass
 from contextlib import contextmanager
 import getpass
 import json
+import math
 from pathlib import Path
 import shlex
 from threading import Event, Thread
 
 from nav_replay.sources import ROOT
 from .motion_tools import Limits
+from .traj5 import STOP_THRESHOLD
 
 
 @dataclass(frozen=True)
@@ -23,7 +25,23 @@ class Walk:
             raise ValueError("短段距离或方向超出许可范围")
 
 
+@dataclass(frozen=True)
+class S2Goal:
+    prediction: dict
+
+    def __post_init__(self):
+        p = self.prediction
+        if not 0 <= p["stop_prob"] <= STOP_THRESHOLD or p["stop_candidate"] is not False:
+            raise ValueError("停止建议未解除")
+        if len(p["waypoints"]) != 5 or any(
+            len(point) != 3 or not all(map(math.isfinite, point)) for point in p["waypoints"]
+        ):
+            raise ValueError("轨迹无效")
+
+
 def action_for(command):
+    if isinstance(command, S2Goal):
+        return "s2"
     if command is None:
         return "probe"
     if isinstance(command, Walk):
@@ -37,12 +55,16 @@ def action_for(command):
 
 
 @contextmanager
-def session(device, *, cancel=None, lidar=False):
+def session(device, *, cancel=None, lidar=False, s2=False):
     import paramiko
 
     user, ip = json.loads(device.read_text(encoding="utf8"))["ssh"].split("@")
     src = ROOT / "versions/v0.6.1/go2_service.py"
-    encoded = base64.b64encode(src.read_bytes()).decode()
+    code = src.read_bytes()
+    if s2:
+        native = src.with_name("native_preview.py").read_text(encoding="utf8")
+        code = f"STOP_THRESHOLD = {STOP_THRESHOLD!r}\n".encode() + native.split('if __name__ == "__main__":')[0].encode() + b"\n" + code
+    encoded = base64.b64encode(code).decode()
     script = f"import base64;exec(compile(base64.b64decode('{encoded}'),'go2_service.py','exec'))"
     env = (
         "source ~/wxj/dog_env.sh </dev/null >&2 && "
@@ -63,6 +85,8 @@ def session(device, *, cancel=None, lidar=False):
             action = action_for(command)
             if cancel and cancel.is_set():
                 raise ValueError("任务已取消")
+            if isinstance(command, S2Goal) and (not s2 or lidar or baseline is None):
+                raise ValueError("S2 未授权或缺少基准帧")
             if isinstance(command, Walk) and baseline is None:
                 raise ValueError("行走缺少决策帧")
             if lidar and action == "probe":
@@ -71,10 +95,13 @@ def session(device, *, cancel=None, lidar=False):
                 expected = dict(pose=baseline["pose"], stamp=baseline["camera_stamp"])
                 if isinstance(command, Walk):
                     expected.update(distance=command.distance, bearing=command.bearing)
+                if isinstance(command, S2Goal):
+                    expected["prediction"] = command.prediction
                 expected["lidar"] = lidar
                 action += " " + shlex.quote(json.dumps(expected, allow_nan=False))
             channel = client.exec_command(
-                env + "exec python3 -u -c " + shlex.quote(script) + " " + action, timeout=18
+                env + ("export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libgomp.so.1 && " if isinstance(command, S2Goal) else "")
+                + "exec python3 -B -u -c " + shlex.quote(script) + " " + action, timeout=18
             )
             exchange(channel, command, receive, cancel)
 

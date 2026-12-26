@@ -10,7 +10,7 @@ TURN = "turn slightly left, approach the brown wooden door and stop before enter
 
 
 def experiment(text):
-    run = setup([.7]*8)
+    run = setup([.9]*8)
     run.cfg = configuration(True)
     fake = run.client.transport
     def transport(body,timeout):

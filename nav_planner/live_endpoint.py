@@ -15,7 +15,7 @@ from nav_replay.events import Recording
 from nav_replay.preview import start, stream_publisher
 from nav_replay.report import export
 from nav_replay.sources import ROOT
-from .go2_adapter import session, Walk
+from .go2_adapter import session, Walk, S2Goal
 from .motion_tools import Limits
 from .qwen import Qwen, ModelError
 from .recovery import route, specs
@@ -146,20 +146,24 @@ class LiveEndpoint:
     def sample(self, purpose, command=None, baseline=None):
         sequence = ["service.ready", "evidence.received"]
         if command:
-            sequence += ["motion.reserve", "motion.started", "motion.zero", "motion.settled"]
+            if isinstance(command, S2Goal):
+                sequence += ["s2.selected", "motion.reserve", "motion.started", "s2.accepted",
+                             "s2.stopped", "motion.settled"]
+            else:
+                sequence += ["motion.reserve", "motion.started", "motion.zero", "motion.settled"]
         sequence += ["evidence.received", "service.finished"]
         pair = []
         replies = {}
         self.emit("pc", "capture.requested", dict(purpose=purpose))
 
         def receive(kind, p):
-            if kind in ("lidar.checked", "walk.progress", "motion.interrupted"):
+            if kind in ("s2.progress", "lidar.checked", "walk.progress", "motion.interrupted"):
                 self.emit("go2", kind, p)
                 replies[kind] = p
                 return
             if kind == "service.failed":
                 self.emit("go2", kind, p)
-                raise ValueError("狗端拒绝或反馈中断")
+                raise ValueError("狗端拒绝或反馈中断 · " + str(p.get("reason", "")))
             if not sequence or sequence.pop(0) != kind:
                 raise ValueError("狗端回执顺序错误")
             if kind == "evidence.received":
@@ -186,6 +190,8 @@ class LiveEndpoint:
         if sequence:
             raise ValueError("缺少狗端回执")
         end = replies["service.finished"]
+        if "remote_override" in end["violations"]:
+            raise ValueError("检测到遥控接管，当前操作已中止")
         if (
             not abs(end["yaw_rate"]) < 0.06
             or not end["speed"] < 0.04
@@ -206,6 +212,10 @@ class LiveEndpoint:
                     or not replies["lidar.checked"]["clear"]
                 ):
                     raise ValueError("导航段与指令不一致")
+            elif isinstance(command, S2Goal):
+                if (replies["s2.accepted"]["mode"] != "PLANNER" or replies["s2.stopped"]["mode"] != "STOP"
+                        or replies["s2.selected"]["world"] != replies["motion.started"]["target_world"]):
+                    raise ValueError("S2 回执不符")
             elif replies["motion.started"]["target_deg"] != command.amount:
                 raise ValueError("动作回执与请求不一致")
         else:

@@ -1,6 +1,8 @@
 # Navigate Planner · macOS 交接指南
 
-适用版本为 v0.6.1 第十七阶段。Mac 运行 Python 编排器和只读 UI，远端服务器运行 VLN，Go2 本机运行 ROS 2、相机、里程计、路由和运动驱动。Mac 无须配置 ROS Domain，也不需要本地 GPU。
+[第二十阶段 · S2 真机执行记录](HANDOFF.md) 已收到 PLANNER 并产生位移，进度不足中止，未完成到达。
+
+原生预览见 [v0.6.1 第十八阶段](versions/v0.6.1/NATIVE.md)。旧 walk 现场命令仅用于交接记录，不再运行。Mac 运行 Python 编排器和只读 UI，远端服务器运行 VLN，Go2 本机运行 ROS 2、相机、里程计、路由和运动驱动。Mac 无须配置 ROS Domain，也不需要本地 GPU。
 
 **接手顺序**　先完成离线演练，再按需连接模型和设备。当前最重要的未验证项是从 VLN 轨迹到真机前进、停稳、拍照、验收和纠错的完整过程。
 
@@ -25,7 +27,7 @@ python -m nav_planner
 
 | 检查 | 交接基线 |
 |---|---|
-| 单元测试 | 113 项通过。此基线来自 Windows、Python 3.12.4、干净 Git 副本，尚未在实体 Mac 验证 |
+| 单元测试 | 第二十阶段在 macOS 13.5 arm64、Python 3.12.14 通过 126 项测试 |
 | 回放示例 | 输出 `demo 2 events, 0 images`。这份样例没有图片 |
 | 模拟工具 | 可看到读取历史、启动模拟导航、取消、写日志和再次读取历史，末行输出报告路径 |
 
@@ -55,7 +57,7 @@ open "$report"
 ## 3. 迁移配置与数据
 
 - 当前模型见 [planner.json](versions/v0.6.1/planner.json)，为 `qwen3.8-flash`。请在接手账号下确认可用性与费用。用新密钥，轮换曾在聊天中明文出现的凭据。不要复制旧机器的密码或把密钥写入 Git。
-- 在线入口从环境变量读取 `DASHSCOPE_API_KEY`。下列 zsh 命令隐藏输入，密钥仅保留在当前终端环境。用完执行 `unset DASHSCOPE_API_KEY`。
+- 在线入口优先使用环境变量，其次读取项目根目录的 `.env`，单独一行填写 `DASHSCOPE_API_KEY=你的密钥`，不提交此文件。以下方式临时配置环境变量 `DASHSCOPE_API_KEY`。下列 zsh 命令隐藏输入，密钥仅保留在当前终端环境。用完执行 `unset DASHSCOPE_API_KEY`。
 
 ```zsh
 read -rs 'DASHSCOPE_API_KEY?百炼 API Key: '
@@ -63,10 +65,10 @@ echo
 export DASHSCOPE_API_KEY
 ```
 
-- 真机 SSH 需要 Paramiko。设备文件只写 SSH 登录名和地址，替换示例值后再用。首次连接先从设备管理员处核实主机指纹，Mac 的 `~/.ssh/known_hosts` 必须包含该主机。适配器在运行时提示输入密码，当前使用默认 SSH 端口，不读取 SSH 别名或代理密钥。
+- 第十八阶段使用系统 OpenSSH。S2 和旧版真机 SSH 需要 Paramiko。设备文件只写 SSH 登录名和地址，替换示例值后再用。首次连接先从设备管理员处核实主机指纹，Mac 的 `~/.ssh/known_hosts` 必须包含该主机。适配器在运行时提示输入密码，当前使用默认 SSH 端口，不读取 SSH 别名或代理密钥。
 
 ```zsh
-python -m pip install paramiko
+python -m pip install -r versions/v0.6.1/requirements.txt
 mkdir -p "$HOME/.config/navigate-planner"
 device="$HOME/.config/navigate-planner/go2.local.json"
 if [[ ! -e "$device" ]]; then
@@ -104,7 +106,7 @@ python -m nav_planner.walk --online --exclusive --allow-upload \
 
 浏览器打开 `http://127.0.0.1:5848/`。时间戳仅用于防止覆盖并发会话。若缓存发生变化，先核实是否有其他客户端。运动权限与只读测试分开，本文不默认启用行走。
 
-## 5. 现场结果与下一步
+## 5. 第十七阶段历史现场结果与当时计划
 
 | 本地运行号 | 已确认的事实 |
 |---|---|

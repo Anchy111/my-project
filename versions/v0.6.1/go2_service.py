@@ -150,6 +150,17 @@ def walk_velocity(d, distance, bearing, elapsed):
     return 0.28 * math.cos(heading), max(-0.06, min(0.06, 0.28 * math.sin(heading) - 0.6 * cross))
 
 
+def s2_target(intent, origin):
+    if intent["topic"] != "/polar_goal":
+        raise RuntimeError("s2_non_goal")
+    x, y, yaw = intent["world"]
+    d = relative(origin, dict(x=x, y=y, yaw=math.degrees(yaw)))
+    if not (all(map(math.isfinite, (x, y, yaw))) and 0.45 <= math.hypot(x-origin["x"], y-origin["y"]) <= 2.5
+            and d["forward"] > 0 and abs(d["left"]) <= 0.25 and abs(d["turn"]) <= 30):
+        raise RuntimeError("s2_outside_straight_approach")
+    return x, y, yaw
+
+
 def main():
     import rclpy, fcntl
     from rclpy.qos import qos_profile_sensor_data as qos
@@ -160,10 +171,15 @@ def main():
     from PIL import Image as PIL
 
     action = sys.argv[1]
-    if action not in ("probe", "survey", "walk", "left8", "left15", "right15"):
+    if action not in ("s2", "probe", "survey", "walk", "left8", "left15", "right15"):
         raise ValueError("unsupported")
     moving = action not in ("probe", "survey")
     expected = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+    if action == "s2":
+        native_client = load_client()
+        prediction = expected["prediction"]
+        if not 0 <= prediction["stop_prob"] <= STOP_THRESHOLD or prediction["stop_candidate"]:
+            raise RuntimeError("s2_stop_pending")
     walking = action == "walk"
     use_scan = action in ("walk", "survey") or expected.get("lidar")
     distance = expected["distance"] if walking else 0
@@ -401,6 +417,102 @@ def main():
         if failure:
             send("motion.interrupted", reason=str(failure))
             raise failure
+        settle(origin)
+
+    def drive_s2(before):
+        from geometry_msgs.msg import PoseStamped
+        from std_msgs.msg import Bool, String
+
+        # Only use the installed native client's selection, not its control thread.
+        preview = Preview(native_client, STOP_THRESHOLD)
+        modes = []
+        node.create_subscription(String, "/navigation/mode", lambda m: modes.append(m.data), 10)
+        stop = node.create_publisher(Bool, "/polar_stop", 10)
+        goal = node.create_publisher(PoseStamped, "/polar_goal", 10)
+        deadline = now() + 1.5
+        while now() < deadline:
+            spin()
+            guard()
+        for topic in ("/polar_goal", "/polar_stop"):
+            if [s.node_name for s in node.get_subscriptions_info_by_topic(topic)] != ["s2_router"]:
+                raise RuntimeError("s2_receiver_missing")
+        if ([p.node_name for p in node.get_publishers_info_by_topic("/navigation/mode")] != ["s2_router"]
+                or [p.node_name for p in node.get_publishers_info_by_topic("/polar_goal")] != [node.get_name()]
+                or node.get_publishers_info_by_topic("/polar_decision")
+                or "scan_planner_node" not in [s.node_name for s in node.get_subscriptions_info_by_topic("/move_base_simple/goal")]):
+            raise RuntimeError("s2_ownership")
+        origin = buf.rows[-1][2]
+        check_baseline(expected, origin, clock())
+        if not stable() or not idle(guard()):
+            raise RuntimeError("not_idle")
+        intent = preview.decide(expected["prediction"], [origin["x"], origin["y"], math.radians(origin["yaw"])])
+        x, y, yaw = s2_target(intent, origin)
+        msg = PoseStamped()
+        msg.header.frame_id = "world"
+        msg.pose.position.x, msg.pose.position.y = x, y
+        msg.pose.orientation.z = math.sin(yaw / 2)
+        msg.pose.orientation.w = math.cos(yaw / 2)
+        send("s2.selected", **intent)
+        modes.clear()
+        stop.publish(Bool(data=True))
+        send("motion.reserve")
+        deadline = now() + 1.5
+        while now() < deadline:
+            spin()
+            guard()
+        if not modes or modes[-1] != "STOP" or not stable() or not idle(guard()):
+            raise RuntimeError("s2_reserve_unconfirmed")
+        check_baseline(expected, buf.rows[-1][2], clock())
+        modes.clear()
+        active[0] = True
+        start = report = now()
+        interrupted = None
+        try:
+            msg.header.stamp = node.get_clock().now().to_msg()
+            goal.publish(msg)
+            send("motion.started", target_world=intent["world"], slots=intent["slots"])
+            accepted = False
+            while True:
+                spin()
+                s = guard()
+                elapsed = now() - start
+                p = buf.rows[-1][2]
+                d = relative(origin, p)
+                remaining = math.hypot(x-p["x"], y-p["y"])
+                if any(mode != "PLANNER" for mode in modes):
+                    raise RuntimeError("s2_interrupted")
+                if modes and not accepted:
+                    accepted = True
+                    send("s2.accepted", mode="PLANNER")
+                if now() >= report:
+                    send("s2.progress", delta=d, remaining=remaining, elapsed=elapsed, speed=s["speed"])
+                    report = now() + 0.25
+                if accepted and remaining <= 0.35:
+                    break
+                if not accepted and elapsed > 1.2:
+                    raise RuntimeError("s2_no_ack")
+                if elapsed > 8:
+                    raise RuntimeError("s2_goal_timeout")
+                if elapsed > 3 and math.hypot(d["forward"], d["left"]) < 0.1:
+                    raise RuntimeError("s2_insufficient_progress")
+                if d["forward"] < -0.08 or abs(d["left"]) > 0.35 or abs(d["turn"]) > 35:
+                    raise RuntimeError("s2_unexpected_path")
+        except RuntimeError as exc:
+            interrupted = str(exc)
+        finally:
+            modes.clear()
+            stop.publish(Bool(data=True))
+            until = now() + 0.45
+            while now() < until:
+                spin()
+            active[0] = False
+        if not modes or modes[-1] != "STOP":
+            raise RuntimeError("s2_stop_unconfirmed")
+        send("s2.stopped", mode="STOP", interrupted=interrupted)
+        settle(origin)
+        return interrupted
+
+    def settle(origin):
         deadline = now() + 5
         quiet = now()
         while now() < deadline:
@@ -431,10 +543,14 @@ def main():
             if not idle(initial) or not stable():
                 raise RuntimeError("not_idle")
         before = capture(1)
+        interrupted = None
         if moving:
             if expected:
                 check_baseline(expected, before["pose"], clock())
-            drive(before)
+            if action == "s2":
+                interrupted = drive_s2(before)
+            else:
+                drive(before)
         else:
             end = now() + 1.8
             while now() < end:
@@ -445,6 +561,8 @@ def main():
         final = guard() if moving else state()
         if moving and not idle(final):
             raise RuntimeError("stop_unconfirmed")
+        if interrupted:
+            raise RuntimeError(interrupted)
         send("service.finished", delta=relative(before["pose"], after["pose"]), **final)
     finally:
         node.destroy_node()
