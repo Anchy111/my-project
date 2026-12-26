@@ -1,5 +1,23 @@
 # Navigate Planner 工程交接
 
+[第十七阶段](versions/v0.6.1/README.md) 入口为 `nav_planner.walk`。现场记录 `runs/v0.6.1/ae06d2a59f78/index.html` 是只读联调，未发运动命令。用户已要求停止现场雷达检查，未改狗端雷达配置。请勿把离线短段测试计为已完成的真机行走。
+
+[第十六阶段](versions/v0.6.1/README.md) 使用 `nav_planner.live_endpoint`。本机 `runs/v0.6.1/` 下的 `20e8c5d5d37b` 记录重新导航，`0752081f6f53` 记录一次真机右转与复验。各自的 index.html 可离线打开。后者只验收朝向，状态为 unresolved，无第二次动作。S2 收到停止请求后原规划目标不会恢复。下次真机试验需重新确认现场条件和推理实例独占。未开放直行、连续调整或自动轨迹执行。
+
+[第十五阶段](versions/v0.6.1/README.md) 本机报告 `runs/v0.6.1/05aeb90e1b8d/index.html`。Go2 自由行走状态下完成目标 15° 的单次真机左转，实测 +12.17°。8° 实验收零后原始反馈中断，延迟补拍复核另见 `runs/v0.6.1/3b8f12e341eb/index.html`。已修复收零期间传感器回调暂停。S2 停止会暂停规划器，未恢复旧目标。勿直接关闭同时管理里程计桥的规划器启动脚本。
+
+[第十四阶段](versions/v0.6.1/README.md) 启用 --motion-choice。运行 `python -m nav_planner.loop --review f6e8cf1d0dff` 可离线重建。A 组模拟前进后停在 awaiting_observation，不能拿原归档替代动作后的新视角。B 组重新导航并复验，仍过远。模拟位姿与真实里程计分开。运动后同步获取新实拍及真实停稳仍待接入。
+
+[第十三阶段](versions/v0.6.1/README.md) 用 `python -m nav_planner.adjust --review 48607ac83426` 重建三组只读看板。运动接口位于 nav_planner/motion_tools.py，目前只有同步模拟执行器。千问三次均请求左转 25°，B 组误读正偏航。轨迹判断保持可选，未接入主流程。没有运动后的新照片或真实停稳反馈。
+
+[第十二阶段](versions/v0.6.1/README.md) 本机用 `python -m nav_planner.direction --review 90cadd6072c4` 重建轨迹对照。三组指令在 B 组 #13 均预测负偏航，按狗端同版脚本均落入原地转向分支，估算右转 60°。仅左转末次响应做了额外的模型头通道复算。未验证真实运动。后续可分开比较多视角和不同措辞，暂不据此更改坐标正负号。
+
+[第十一阶段](versions/v0.6.1/README.md) 已实测 `nav_planner.loop --free-correction`。用 `python -m nav_planner.loop --review 0986c9f901fe 513225ec1fff` 重建汇总。原始 B 组转向后用了 and，修复连接词校验后单独补跑。真实 VLN 收到 turn left，但后续八帧的第五个预测点偏航全为负。建议用相同归档帧、同一历史重置方式分别比较左转、直行、右转，并核对服务端与参考客户端的坐标约定。此次未连接机器人。
+
+[第十阶段](versions/v0.6.1/README.md) 入口为 nav_planner.loop。在本机运行 `python -m nav_planner.loop --review fdb37c1dda25` 可离线重建两组报告。两个任务都完成一次纠错并达到重试上限，未验收到达。下一步可用真实变化的历史视角对照静止组。模拟停稳依旧不能替代真实执行与停止反馈。不要将旧 acceptance 的模拟 VLN 路径与本阶段混用。
+
+[第九阶段](versions/v0.6.1/README.md) 已用真实 traj5 验证两轮推理。使用 `python -m nav_planner.shadow --check` 查询服务，缓存时间戳在 PowerShell 中须加引号。仅限独占测试，关闭运动客户端。下一步可用已有离门较远的片段测长序列，或先用新建采集目录验证无积压的跟随模式。不要用模型停止建议直接触发真实到达。原有 acceptance 入口仍为模拟。
+
 [第八阶段自主检索](versions/v0.6.1/README.md) 已完成真实千问与模拟 VLN 联调。运行 `python -m nav_replay.review 67aad11eab0f 77b6b10ed508` 可从本机两份日志重建含 C 组失败和补跑的只读报告。新入口为 `nav_planner.acceptance --retrieve`。检索限当前任务，历史帧来自已采集的回放片段。下一轮可重点复测模型是否主动回读笔记及相同画面的判断稳定性。
 
 [v0.6.1 第七阶段](versions/v0.6.1/README.md) 已完成任务管理和短期记忆联调。运行 `python -m nav_replay.review 593d4a2e20de` 从本机日志重建只读报告，不调用模型。新入口为 nav_planner.acceptance --memory，在线需显式开启。上轮模型理由不应被当作新增用户要求。尚未接入真实 VLN、硬件或跨任务检索。

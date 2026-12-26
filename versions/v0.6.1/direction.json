@@ -1,0 +1,20 @@
+{
+  "folder": "go2-live-9b",
+  "source_frame": 5,
+  "frame_id": 13,
+  "sha256": "9d0a5f0cc4fcf3f98e64f241352d407b898ee82926779cfe89a9a0710dbdc94b",
+  "instructions": {
+    "left": "turn left, go to the brown wooden door",
+    "straight": "go straight to the brown wooden door",
+    "right": "turn right, go to the brown wooden door"
+  },
+  "client": {
+    "turn_plan_m": 0.2,
+    "turn_d1_m": 0.25,
+    "turn_min_deg": 7.5,
+    "turn_quant_deg": 15,
+    "max_turn_deg": 60,
+    "min_goal_m": 0.45,
+    "goal_max_m": 2
+  }
+}

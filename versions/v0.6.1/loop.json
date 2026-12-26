@@ -1,0 +1,8 @@
+{
+  "cases": [
+    {"label":"A · 初始视角", "target":"single", "folder":"go2-aa059fd7f4", "count":8},
+    {"label":"B · 调整视角", "target":"single", "folder":"go2-live-9b", "count":12}
+  ],
+  "context": "当前任务使用实拍归档与当时的相对里程计。VLN 只做真实推理，未向机器人下发运动。停稳反馈模拟，照片按原顺序回放，不能假设已执行纠错。只依据当前任务记录判断。用户目标以 goal 为准，不能从笔记增加要求。",
+  "correct": "请依据本次终点验收结果，在 allowed 中选择与上次不同、保留目标和门外停止约束的英文 VLN 指令。只返回 JSON 对象，含 instruction 和简短中文 reason。不得猜测距离或转向。"
+}

@@ -22,10 +22,20 @@ pre{font:13px/1.65 Consolas,monospace;max-height:42vh;overflow:auto}
 img{background:#141b2c;border-radius:9px;width:100%;object-fit:contain;max-height:30vh;cursor:zoom-in}img.big{max-height:none;cursor:zoom-out}
 #calls{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}#calls button{font-size:13px;padding:5px 9px}
 @media(max-width:960px){main{display:flex;flex-direction:column}#timeline{max-height:23vh}#cases{grid-template-columns:1fr 1fr}.scroll{max-height:none}}
+#vln{margin:10px 0;display:flex;align-items:center;gap:15px;flex-wrap:wrap}#vln[hidden]{display:none}
+#vln img{width:155px;border-radius:9px;cursor:zoom-in}#vln img.big{width:min(600px,100%)}
+#vln div{flex:1;min-width:220px}#vln button{margin:3px;padding:6px 10px}#vln strong{color:#4437b2}
+#correction{margin:10px 0}#correction figure{margin:0;width:min(42%,205px)}#correction figure:has(.big){width:100%}
+#correction button{margin:0 10px 6px}
+#correction .predictions{display:flex;gap:5px;overflow-x:auto}
+#correction .predictions button{margin:4px 0;white-space:pre-line;min-width:90px}
+#correction .caution{color:#97400e;background:#fff2df;padding:7px 10px;border-radius:6px}
 </style>
 <header><h2>Navigate Planner</h2><b>0.6.1　任务与短期记忆</b><span id="status">连接中…</span><small>真实千问 · 模拟 VLN 与停稳 · 途中监督关闭</small></header>
 <section id="fallback"><!--LOG--></section>
 <div id="cases"></div><div id="goal">等待任务开始</div>
+<article id="vln" hidden></article>
+<article id="correction" hidden></article>
 <article id="reads" hidden></article>
 <nav><button id="follow" class="on">跟随最新</button><button id="play">从头回放</button><select id="filter"><option value="">全部事件</option><option value="api">千问请求与回复</option><option value="mem">记忆写入</option><option value="nav">导航与停稳</option></select><input type="range" id="seek" min="0" value="0" aria-label="事件进度"><span id="pos"></span></nav>
 <main>
@@ -38,11 +48,14 @@ img{background:#141b2c;border-radius:9px;width:100%;object-fit:contain;max-heigh
 const local=/*ARCHIVE*/null;
 const $=id=>document.getElementById(id),put=(id,t)=>$(id).textContent=t,format=x=>JSON.stringify(x,null,2);
 const kinds={goal:'用户目标',plan:'初始计划',execution:'执行指令',instruction:'已校验指令',navigation:'导航反馈',stop:'模拟停稳',observation:'照片与相对运动',model_observation:'千问观察',decision:'验收结论',correction:'纠错计划',outcome:'任务结果',conflict:'证据冲突',failure:'异常'};
-const phases={initial:'首次规划',verifier:'终点验收',planner:'纠错规划',retrieve:'自主检索'};
+const phases={initial:'首次规划',verifier:'终点验收',planner:'纠错规划',retrieve:'自主检索',feedback:'回执复核'};
 kinds.keyframes='历史帧目录';kinds.note='千问笔记';
+kinds.prediction='VLN 预测';
 const tools={get_task_memory:'任务记忆',get_navigation_history:'导航历史',get_journey_summary:'运动摘要',get_keyframes:'帧目录',get_frame:'历史照片',write_memory:'写笔记'};
+Object.assign(tools,{restart_navigation:'重新导航',turn_relative:'相对转向',move_forward:'小幅前进',stop_motion:'停止',hold:'暂缓',multiple:'多动作请求'});
+Object.assign(kinds,{motion:'模拟位姿回执',motion_stop:'模拟微调停稳'});
 function response(c,all){
- return all.find(e=>e.sequence>c.sequence&&e.correlation_id===c.correlation_id&&/^(retrieval|initial|planner|verifier)\.(completed|failed)$/.test(e.type))
+ return all.find(e=>e.sequence>c.sequence&&e.correlation_id===c.correlation_id&&/^(retrieval|initial|planner|verifier|feedback)\.(completed|failed)$/.test(e.type))
 }
 const states={accepted:'模拟验收通过',unresolved:'未通过',insufficient:'证据不足',blocked:'阻断',planning:'规划中',planned:'已规划',running:'模拟执行中',verifying:'验收中',replanning:'纠错中',waiting_stop:'等待停稳',stopped:'模拟已停稳',supplement:'待补证',evidence:'已取证',ready:'可启动',correct:'待纠错',evaluating:'核对证据',starting:'正在启动',replanned:'已纠错',closed:'结束'};
 const names={'experiment.started':'实验开始','task.started':'任务开始','navigation.requested':'下发指令','navigation.started':'模拟启动','navigation.completed':'模拟导航结束','robot.stopped':'模拟停稳','robot.stop_unconfirmed':'停稳未确认','evidence.received':'读取照片与位姿','evidence.requested':'补充证据','verification.decided':'系统判定','verification.conflict':'证据冲突','instruction.validated':'指令校验通过','task.completed':'任务完成','task.state_changed':'任务结束','system.error':'异常','experiment.finished':'实验结束'};
@@ -63,11 +76,137 @@ function picture(parent,id){
  const im=add(parent,'img','');im.alt='当前实拍 #'+id;
  im.src=local?local.images[id]:'/photo/'+id;im.onclick=()=>im.classList.toggle('big')
 }
+function loopPanel(history){
+ const box=$('vln');box.hidden=false;box.replaceChildren();
+ const inputs=history.filter(e=>e.type==='navigation.input'),last=inputs.at(-1);
+ const info=add(box,'div','');
+ add(info,'b','真实 VLN · '+inputs.length+' 帧　');
+ add(info,'small','按轮次重置历史 · 仅回放，无运动');
+ const row=add(info,'section','');
+ for(const input of inputs){
+  const p=input.payload,reply=history.find(e=>e.type==='navigation.prediction'&&e.correlation_id===input.correlation_id);
+  const btn=add(row,'button','轮'+input.round_id+' #'+p.frame_id+' · '+(reply?(reply.payload.stop_prob*100).toFixed(2)+'%':'等待回复'));
+  btn.onclick=()=>jump(reply||input);
+ }
+ const text=history.filter(e=>e.type==='instruction.validated').at(-1)?.payload.instruction;
+ if(text)add(info,'p',text);
+ if(last){
+  picture(box,last.payload.frame_id);
+  const pose=last.payload.pose,reply=history.find(e=>e.type==='navigation.prediction'&&e.correlation_id===last.correlation_id)?.payload;
+  add(info,'small','VLN 输入 #'+last.payload.frame_id+' · 组内第 '+last.payload.source_frame+' 帧 · x '+pose.x.toFixed(3)+' m · y '+pose.y.toFixed(3)+' m · 偏航 '+pose.yaw.toFixed(2)+'°');
+  if(reply)details(info,(reply.reset?'重置':'延续')+'历史 · '+reply.latency_ms+' ms · '+(reply.stop_candidate?'建议停止':'继续推理')+' · 五个轨迹点',reply.waypoints);
+ }
+ const verdicts=add(box,'div','');
+ add(verdicts,'b','模拟停稳与终点验收');
+ for(const e of history){
+  const p=e.payload;
+  if(e.type==='robot.stopped')add(verdicts,'button','第 '+e.round_id+' 轮 · 模拟停稳 #'+p.marker).onclick=()=>jump(e);
+  if(e.type==='verification.decided'){
+   add(verdicts,'button','验收 #'+p.frame_id+' · '+p.verdict).onclick=()=>jump(e);
+   add(verdicts,'small',p.reason);
+  }
+  if(e.type==='planner.completed'&&!events[0].payload.correction_mode)add(verdicts,'p','纠错 · '+p.result.instruction);
+  if(e.type==='system.error')add(verdicts,'strong',p.error);
+ }
+ const current=history.at(-1);
+ if(['navigation.marker','robot.stopped','robot.stop_unconfirmed','evidence.received'].includes(current?.type)){
+  const id=current.payload.frame_id??current.payload.marker;
+  const shot=add(verdicts,'figure','');add(shot,'figcaption',(current.type==='evidence.received'?'验收照片':'模拟停稳标记')+' #'+id);
+  picture(shot,id);
+ }
+}
+function correctionPanel(history){
+ const box=$('correction');box.replaceChildren();
+ const request=history.find(e=>e.type==='planner.requested');
+ box.hidden=!request;
+ if(!request)return;
+ const p=request.payload,delta=p.context.task_memory.comparison;
+ const old=history.filter(e=>e.type==='instruction.validated'&&e.sequence<request.sequence).at(-1);
+ const reply=history.find(e=>e.type==='planner.completed');
+ const check=history.find(e=>e.type==='correction.checked')?.payload;
+ const sent=history.find(e=>e.type==='navigation.sent'&&e.sequence>request.sequence);
+ const failure=history.find(e=>e.type==='system.error');
+ add(box,'b','自主纠错 · '+(sent?'已发给 VLN':check?(check.passed?'校验通过':'校验拒绝'):failure?'纠错中断':reply?'等待校验':'千问生成中'));
+ add(box,'button','查看纠错请求与回复').onclick=()=>jump(reply||request);
+ const row=add(box,'div','');row.className='line';
+ for(const id of [delta.from_frame,delta.to_frame]){
+  const shot=add(row,'figure','');add(shot,'figcaption',(id===delta.from_frame?'起始图':'验收图')+' #'+id);
+  picture(shot,id);
+ }
+ const desc=add(row,'div','');desc.style.flex='1 1 300px';
+ add(desc,'small','首帧至验收帧 · 前向 '+delta.forward_m+' m · 左向 '+delta.left_m+' m · 偏航变化 '+delta.yaw_change_deg+'°');
+ add(desc,'p','之前 · '+old?.payload.instruction);
+ if(reply){
+  add(desc,'b','生成 · '+reply.payload.result.instruction);
+  add(desc,'p',reply.payload.result.reason||'');
+ }
+ if(check)add(desc,'small',check.passed?'英文格式、棕色木门目标、门外停止与指令变化校验通过':check.error);
+ if(sent)add(desc,'p','实际下发 · '+sent.payload.instruction);
+ if(!sent)return;
+ const predictions=history.filter(e=>e.type==='navigation.prediction'&&e.operation_id===sent.operation_id);
+ if(!predictions.length)return;
+ add(box,'small','纠错后 · 帧号 / 停止概率 / 第五个预测点相对偏航（正左负右） · 点击定位，不代表实际运动');
+ const chart=add(box,'div','');chart.className='predictions';
+ const angles=predictions.map(e=>e.payload.waypoints[4][2]*180/Math.PI);
+ predictions.forEach((e,i)=>{
+  const p=e.payload,a=angles[i];
+  add(chart,'button','#'+p.frame_id+'\n'+(p.stop_prob*100).toFixed(2)+'%\n'+(a>0?'+':'')+a.toFixed(1)+'°').onclick=()=>jump(e);
+ });
+ const turn=sent.payload.instruction.match(/^(?:turn|bear) (?:slightly )?(left|right)\b/);
+ if(turn){
+  const left=turn[1]==='left',opposite=angles.filter(a=>left?a<0:a>0).length;
+  if(opposite)add(box,'p','指令要求'+(left?'左':'右')+'转，'+opposite+' / '+angles.length+' 帧的末点偏航指向'+(left?'右':'左')+'侧。').className='caution';
+ }
+}
+function recoveryPanel(history){
+ const box=$('correction');box.hidden=false;box.replaceChildren();
+ const find=t=>history.find(e=>e.type===t);
+ const first=find('verification.decided'),request=find('planner.requested'),reply=find('planner.completed');
+ const r=reply?.payload.result,act=r?.choice,receipt=find('motion.completed')?.payload.result;
+ const sent=history.find(e=>e.type==='navigation.sent'&&e.round_id===2);
+ add(box,'b','终点决策 · '+(act?tools[act]:request?'千问选择中':first?first.payload.verdict:'等待验收'));
+ if(request)add(box,'button','查看决策输入及工具').onclick=()=>jump(reply||request);
+ if(!first)return;
+ const row=add(box,'div','');row.className='line';
+ const shot=add(row,'figure','');add(shot,'figcaption','首次验收 #'+first.payload.frame_id);picture(shot,first.payload.frame_id);
+ const info=add(row,'div','');info.style.flex='1 1 290px';
+ add(info,'small','验收 · '+first.payload.verdict+'　'+first.payload.reason);
+ if(request){
+  const delta=request.payload.context.task_memory.comparison;
+  add(info,'p','前向 '+delta.forward_m+' m　左向 '+delta.left_m+' m　偏航变化 '+delta.yaw_change_deg+'°');
+ }
+ if(!r)return;
+ const amount=act==='turn_relative'?(r.angle_deg>0?'左转 ':'右转 ')+Math.abs(r.angle_deg)+'°':act==='move_forward'?r.distance_m+' m':'';
+ add(info,'b','千问选择 · '+tools[act]+'　'+amount);
+ add(info,'p',r.reason||'');
+ if(r.instruction)add(info,'p','原始指令 · '+r.instruction);
+ const status=add(row,'div','');status.style.flex='1 1 300px';
+ if(sent){
+  const confirmed=history.some(e=>e.type==='navigation.prediction'&&e.correlation_id===sent.correlation_id);
+  add(status,'strong',confirmed?'真实 VLN 已返回新预测 · 重置历史':'新指令已提交 · 尚无预测回执');
+  add(status,'p',sent.payload.instruction);
+  const verdict=history.filter(e=>e.type==='verification.decided')[1];
+  if(verdict)add(status,'p','复验 #'+verdict.payload.frame_id+' · '+verdict.payload.verdict+'　'+verdict.payload.reason)
+ }
+ if(receipt){
+  const pose=p=>'x '+p.x.toFixed(4)+' m　y '+p.y.toFixed(4)+' m　偏航 '+p.yaw_deg.toFixed(2)+'°';
+  add(status,'strong','模拟回执 · 未发送真机命令');
+  add(status,'p','实测　'+pose(receipt.before));add(status,'p','模拟　'+pose(receipt.after));
+  add(status,'small','没有动作后实拍，无法复验。');
+ }
+ if(find('correction.held'))add(status,'p','千问未请求执行动作。');
+ const ack=find('feedback.completed');
+ if(ack)add(status,'button','查看回执复核').onclick=()=>jump(ack);
+ if(find('system.error'))add(status,'p',find('system.error').payload.error);
+}
 function show(i){
  if(!rows.length)return;
  index=i;const e=rows[i],p=e.payload,past=events.slice(0,events.indexOf(e)+1);
  const task=e.task_id||past.filter(x=>x.task_id).at(-1)?.task_id;
  const history=past.filter(x=>x.task_id===task&&task);
+ if(events[0].mode==='traj5_replay')loopPanel(history);
+ if(events[0].payload.correction_mode==='visual_free')correctionPanel(history);
+ if(events[0].payload.correction_mode==='motion_choice')recoveryPanel(history);
  const entries=history.filter(x=>x.type==='memory.saved').map(x=>x.payload.item);
  const calls=history.filter(x=>x.type==='model.prepared'),selected=calls.at(-1);
  const req=selected?.payload.body,packet=req?JSON.parse(req.messages[1].content[0].text):null;
@@ -93,7 +232,7 @@ function show(i){
  if(row.offsetTop<list.scrollTop+list.offsetTop||row.offsetTop+row.offsetHeight>list.scrollTop+list.offsetTop+list.clientHeight)list.scrollTop=row.offsetTop-list.offsetTop-55;
  $('seek').value=i;put('pos',(i+1)+' / '+rows.length);
  const start=history[0]?.payload;
- put('goal',start?start.label+'　'+start.goal+'　·　'+(states[history.at(-1).payload.task_state]||''):'四组独立任务，短期记忆按任务隔离');
+ put('goal',start?start.label+'　'+start.goal+'　·　'+(states[history.at(-1).payload.task_state]||''):'各组独立运行，短期记忆按任务隔离');
  [...$('cases').children].forEach(b=>b.className=b.dataset.task===task?'on':'');
  put('heading','#'+e.sequence+'　'+label(e)+'　·　'+e.source+'　'+e.occurred_at);
  put('event',p.reason||p.error||p.instruction||p.goal||p.result?.reason||p.item?.data?.reason||p.status||label(e));put('raw',format(e));
@@ -117,7 +256,7 @@ function show(i){
  const result=response(selected,history)?.payload;
  add(panel,'b',req.model+' · '+phases[selected.payload.phase]+' · '+(selected.payload.frames.length?selected.payload.frames.length+' 张照片':'仅文本'));
  const shots=add(panel,'div','');shots.className='shots';
- selected.payload.frames.forEach((id,j)=>{const box=add(shots,'figure','');add(box,'figcaption',(j?'主动检索':'当前实拍')+' #'+id);picture(box,id)});
+ selected.payload.frames.forEach((id,j)=>{const box=add(shots,'figure','');add(box,'figcaption',(j?(packet?.task_memory?.comparison?'纠错附带首帧':'主动检索'):'当前实拍')+' #'+id);picture(box,id)});
  add(panel,'div','默认　'+sent.join(' / ')+'\n检索　'+(retrieved.join(' / ')||'无')).id='selection';
  const reply=add(panel,'div',result?(result.error||[result.message,result.calls?.map(c=>c.function.name+' '+c.function.arguments).join('\n'),result.result?.verdict,result.result?.instruction,result.result?.reason].filter(Boolean).join('\n')):'该时点尚未收到回复');reply.id='answer';
  for(const msg of req.messages.filter(m=>m.role==='tool'))details(panel,'已携带的工具结果 · '+msg.tool_call_id,JSON.parse(msg.content));
@@ -136,6 +275,23 @@ function draw(){
   add($('filter'),'option','主动检索与写入').value='tools';
   document.querySelector('header b').textContent='0.6.1　任务记忆 · 自主检索';
  }
+ if(events[0].mode==='traj5_replay'){
+  document.querySelector('header b').textContent='0.6.1　终点验收与纠错';
+  document.querySelector('header small').textContent='真实千问和 VLN · 模拟停稳 · 途中监督关闭';
+  $('cases').style.gridTemplateColumns='repeat(2,1fr)';
+  states.running='真实推理中';
+  Object.assign(names,{'navigation.started':'VLN 就绪','navigation.input':'读取实拍与位姿','navigation.sent':'提交 VLN','navigation.prediction':'轨迹与停止概率','navigation.completed':'VLN 建议停止','navigation.marker':'停稳标记帧'});
+  if(events[0].payload.correction_mode==='visual_free'){
+   document.querySelector('header b').textContent='0.6.1 / 11　视觉自主纠错';
+   names['correction.checked']='纠错指令校验';
+  }
+  if(events[0].payload.correction_mode==='motion_choice'){
+   document.querySelector('header b').textContent='0.6.1 / 14　终点自主纠错';
+   document.querySelector('header small').textContent='真实千问与 VLN · 模拟停稳和运动 · 无硬件连接';
+   Object.assign(names,{'motion.requested':'申请模拟微调','motion.completed':'模拟位姿回执','motion.stopped':'微调模拟停稳','correction.checked':'指令校验','correction.held':'暂缓纠错'});
+   Object.assign(states,{adjusting:'模拟微调',waiting_motion_stop:'等待模拟停稳',awaiting_observation:'待新观测',held:'暂缓纠错'});
+  }
+ }
  const end=events.at(-1).type==='experiment.finished',used=events.filter(e=>e.payload.usage);
  put('status',(end?'已结束':'联调中')+' · '+used.length+' 次回复 · '+used.reduce((s,e)=>s+e.payload.usage.total_tokens,0)+' tokens');
  $('cases').replaceChildren();
@@ -150,7 +306,7 @@ function draw(){
   }
   btn.dataset.task=id;btn.disabled=!id;btn.onclick=()=>jump(last)
  }
- const f=$('filter').value;rows=events.filter(e=>!f||(f==='tools'?e.type.startsWith('tool.'):f==='api'?e.type==='model.prepared'||/^(retrieval|initial|verifier|planner)\.(completed|failed)$/.test(e.type):f==='mem'?e.type==='memory.saved':/^(robot|navigation)\./.test(e.type)));
+ const f=$('filter').value;rows=events.filter(e=>!f||(f==='tools'?e.type.startsWith('tool.'):f==='api'?e.type==='model.prepared'||/^(retrieval|initial|verifier|planner|feedback)\.(completed|failed)$/.test(e.type):f==='mem'?e.type==='memory.saved':/^(robot|navigation|motion)\./.test(e.type)));
  $('timeline').replaceChildren();$('seek').max=Math.max(0,rows.length-1);
  rows.forEach((e,i)=>{add($('timeline'),'button',e.sequence+'　'+label(e)).onclick=()=>{pause();show(i)}});
  if(rows.length)show(follow?rows.length-1:Math.min(index,rows.length-1));

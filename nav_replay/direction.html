@@ -1,0 +1,130 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'">
+<title>Navigate Planner · 方向对照</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5fa;color:#162742;margin:0;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1460px;margin:auto;padding:20px}header,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{margin-bottom:16px}header b{font-size:22px}header span{color:#5148c5;font-weight:600}
+#status{margin-left:auto;padding:6px 13px;background:#dcf6ef;color:#086858;border-radius:10px}
+.grid,#cards{display:grid;grid-template-columns:1fr 1.35fr 1fr;gap:14px}
+#cards{grid-template-columns:repeat(3,minmax(0,1fr));margin:14px 0}
+article{min-width:0;padding:16px;background:white;border:1px solid #dfe5ef;border-radius:15px}
+h2,h3,p{margin:0 0 7px}h2{font-size:17px}h3{font-size:19px}small,#pose{color:#526782;font-size:13px}
+button{background:#eaedfc;border:none;color:#4032ab;padding:8px 14px;cursor:pointer;border-radius:8px;font:inherit}
+button.on{background:#5148c5;color:white}.row{margin:0 0 14px}
+img,canvas{width:100%;display:block;border-radius:9px}img{margin-bottom:8px}
+canvas{background:#f8faff}article strong{font-size:22px}#cards article{border-top:4px solid var(--ink)}h3,strong{color:var(--ink)}
+code{font-size:14px;display:block;min-height:44px}summary{cursor:pointer}details{padding:6px 0;border-top:1px solid #edf0f5}
+table{width:100%;text-align:right;font:13px/1.8 Consolas,monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}
+#err{color:#9d301d}#events{max-height:360px;overflow:auto}#audit{margin-bottom:14px}#audit p{margin-top:6px}
+@media(max-width:960px){.grid,#cards{grid-template-columns:1fr}main{padding:10px}canvas,img{max-height:390px;object-fit:contain}}
+</style>
+<main><header><b>Navigate Planner</b><span>0.6.1 / 12　方向指令对照</span><small>真实 VLN · 固定单帧 · 无运动</small><div id="status">等待实验</div></header>
+<div class="row"><button id="first">第一轮　左 → 直 → 右</button><button id="second">第二轮　右 → 直 → 左</button><button id="live" class="on">跟随最新</button><span id="repeat"></span></div>
+<p id="err"></p>
+<div class="grid">
+<article><h2 id="source">B 组固定实拍</h2><img id="photo" alt="等待图像"><div id="pose"></div></article>
+<article><h2>五点预测轨迹 · 机体系</h2><canvas id="path" width="850" height="580"></canvas><small>上方为前，左侧为左。共用等比例坐标，箭头表示末点朝向。</small></article>
+<article><h2>各点相对偏航 · 度</h2><canvas id="angles" width="650" height="580"></canvas><small>正值向左，负值向右。颜色表示输入指令。</small></article>
+</div>
+<div id="cards"></div>
+<article id="audit"><h2>坐标核对</h2><div id="metrics"></div><small>按参考客户端 back2front 与 router 逻辑离线估算。归档位姿代替实时里程计，未启动客户端。单帧不能触发连续两帧停止。</small></article>
+<article><h2 id="title">交互记录</h2><div id="events"></div></article>
+<div id="fallback"><!--LOG--></div></main>
+<script>
+const archive=/*ARCHIVE*/null,$=id=>document.getElementById(id);
+const keys=['left','straight','right'],colors=['#5850cf','#008478','#cf6118'],names=['左转','直行','右转'];
+const rad=180/Math.PI,num=(v,n=2)=>v.toFixed(n),sign=v=>(v>0?'+':'')+num(v,1)+'°';
+const add=(parent,tag,text)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el};
+let events=[],chosen=0;
+function draw(id,sets){
+ const canvas=$(id),c=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+ c.clearRect(0,0,w,h);c.font='23px system-ui';c.lineCap='round';c.lineJoin='round';
+ const line=(x,y,a,b,color='#dce4ef',width=2)=>{c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke()};
+ const label=(s,x,y)=>{c.fillStyle='#475a74';c.fillText(s,x,y)};
+ const dot=(x,y,color,r)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,7);c.fill()};
+ const all=sets.flatMap(s=>s?.waypoints||[]);let xy;
+ if(id==='path'){
+  const left=Math.max(.15,...all.map(p=>Math.abs(p[1]))),f=Math.max(.20,...all.map(p=>p[0])),back=Math.max(.02,...all.map(p=>-p[0]));
+  const scale=Math.min((w-160)/(2*left),(h-145)/(f+back)),base=h-65-back*scale;
+  const step=[.01,.02,.05,.10,.20,.25,.5,1,2,5].find(v=>v*scale>68)||10;
+  for(let k=-20;k<=20;k++){
+   const y=base-k*step*scale,x=w/2+k*step*scale;
+   if(y>37&&y<h-27)line(22,y,w-22,y,k?'#dce4ef':'#8a9ab0');
+   if(x>22&&x<w-22)line(x,37,x,h-27,k?'#dce4ef':'#8a9ab0');
+  }
+  label('左  +y',20,29);label('前  +x',w/2-34,29);label('右  −y',w-95,29);
+  label('每格 '+step+' m',22,h-7);dot(w/2,base,'#182846',10);
+  xy=([x,y])=>[w/2-y*scale,base-x*scale];
+ }else{
+  const limit=Math.max(30,Math.ceil(Math.max(0,...all.map(p=>Math.abs(p[2]*rad)))/30)*30);
+  for(let k=-2;k<=2;k++){const y=h/2-k*110;line(100,y,w-45,y,k?'#dce4ef':'#8a9ab0');label(String(k*limit/2)+'°',9,y+7)}
+  xy=(p,i)=>[110+i*(w-170)/4,h/2-p[2]*rad*220/limit];
+  for(let i=0;i<5;i++)label('P'+(i+1),xy([0,0,0],i)[0]-13,h-14);
+ }
+ sets.forEach((s,j)=>{
+  if(!s)return;
+  const points=s.waypoints.map(xy),ink=colors[j];
+  let prev=id==='path'?xy([0,0]):points[0];
+  points.forEach(([x,y],k)=>{line(...prev,x,y,ink,5);dot(x,y,ink,8);prev=[x,y]});
+  if(id==='path'){
+   const [x,y]=prev,a=s.waypoints[4][2],tx=x-36*Math.sin(a),ty=y-36*Math.cos(a);
+   line(x,y,tx,ty,ink,5);
+   for(const b of [a-.5,a+.5])line(tx,ty,tx+16*Math.sin(b),ty+16*Math.cos(b),ink,5);
+  }
+ });
+}
+const labels={'direction.input':'固定照片与位姿','direction.preflight':'核对独占缓存','direction.requested':'重置并提交','direction.predicted':'真实 VLN 回复','direction.checked':'核对坐标与分支','direction.finished':'实验完成','direction.failed':'实验中断'};
+function show(){
+ if(!events.length)return;
+ const src=events[0].payload,cfg=src.config,cur=events.at(-1),round=chosen||Math.max(1,...events.map(e=>e.payload.trial||0));
+ const pick=(kind,key,t=round)=>events.find(e=>e.type==='direction.'+kind&&e.payload.name===key&&e.payload.trial===t)?.payload;
+ for(const [i,k] of ['live','first','second'].entries())$(k).className=chosen===i?'on':'';
+ const replies=events.filter(e=>e.type==='direction.predicted');
+ $('status').textContent=labels[cur.type]+' · '+replies.length+' / 6';
+ $('err').textContent=cur.payload.error||'';
+ $('source').textContent='B 组第 '+cfg.source_frame+' 张 · 全局 #'+src.frame_id;
+ $('photo').src=archive?archive.images[src.frame_id]:'/photo/'+src.frame_id;
+ $('pose').textContent='x '+num(src.pose.x,3)+' m　y '+num(src.pose.y,3)+' m　偏航 '+sign(src.pose.yaw)+' · 每次 reset=true';
+ const sets=keys.map(k=>pick('predicted',k));draw('path',sets);draw('angles',sets);
+ $('cards').replaceChildren();
+ keys.forEach((k,j)=>{
+  const card=add($('cards'),'article',''),p=sets[j],audit=pick('checked',k);
+  card.style.setProperty('--ink',colors[j]);add(card,'h3',names[j]);add(card,'code',cfg.instructions[k]);
+  if(!p){add(card,'p',pick('requested',k)?'等待推理':'等待提交');return}
+  const last=p.waypoints[4];
+  add(card,'strong','末点 '+sign(last[2]*rad));add(card,'small','　停止 '+num(p.stop_prob*100)+'%');
+  add(card,'p','前向 '+num(last[0],3)+' m　左向 '+num(last[1],3)+' m');
+  if(!audit)return;
+  const branch=audit.client;
+  const desc={pure_turn:'原地转向',short_turn:'短弧转向',goal:'位置目标',forward_fallback:'近点回退前进'};
+  add(card,'b','客户端估算 · '+desc[branch.branch]+(branch.slot?' P'+branch.slot:'')+(branch.quantized_deg?' → '+sign(branch.quantized_deg):''));
+  add(card,'p','首点偏航 '+sign(p.waypoints[0][2]*rad)+' · 往返 '+p.latency_ms+' ms');
+  const detail=add(card,'details','');add(detail,'summary','五点坐标 · 机体 → 里程计');
+  const t=add(detail,'table','');t.innerHTML='<tr><th>P</th><th>x</th><th>y</th><th>ψ°</th><th>X</th><th>Y</th><th>朝向°</th></tr>';
+  p.waypoints.forEach(([x,y,a],i)=>{const [u,v,b]=audit.world[i],tr=add(t,'tr','');for(const n of [i+1,num(x,3),num(y,3),num(a*rad,1),num(u,3),num(v,3),num(b*rad,1)])add(tr,'td',n)});
+ });
+ const checks=keys.map(k=>pick('checked',k)).filter(Boolean);
+ const max=k=>Math.max(...checks.map(v=>v[k])).toExponential(2);
+ $('metrics').textContent=checks.length?'本轮最大误差　极坐标还原 '+max('polar_error_m')+' m　偏航字段 '+max('psi_error_rad')+' rad　坐标往返 '+max('inverse_error_m')+' m　偏航往返 '+max('inverse_yaw_rad')+' rad':'等待服务器回读';
+ if(replies.length===6)$('repeat').textContent=keys.every(k=>['waypoints','stop_prob','mode'].every(field=>JSON.stringify(pick('predicted',k,1)[field])===JSON.stringify(pick('predicted',k,2)[field])))?'两轮逐点轨迹、停止概率及模式一致':'两轮存在差异，请切换查看';
+ $('title').textContent='交互记录 · '+events.length+' 条 · 最新在上';
+ $('fallback').hidden=true;
+}
+function update(data){
+ for(const e of data.slice(events.length)){
+  const d=document.createElement('details'),p=e.payload;
+  add(d,'summary',e.sequence+'　'+(p.trial?'第 '+p.trial+' 轮 · '+names[keys.indexOf(p.name)]+'　':'')+labels[e.type]+'　'+(p.instruction||''));
+  add(d,'pre',JSON.stringify(e,null,2));$('events').prepend(d);
+ }
+ events=data;show();
+}
+for(const [i,k] of ['live','first','second'].entries())$(k).onclick=()=>{chosen=i;show()};
+async function poll(){
+ try{const data=archive?archive.events:await(await fetch('/events',{cache:'no-store'})).json();if(data.length!==events.length||$('err').textContent)update(data)}
+ catch(e){$('err').textContent='加载异常 · '+e.message}
+ if(!archive&&!['direction.finished','direction.failed'].includes(events.at(-1)?.type))setTimeout(poll,250)
+}
+poll()
+</script></html>

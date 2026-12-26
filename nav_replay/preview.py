@@ -53,7 +53,7 @@ def stream_publisher(server, template="stream.html"):
 
     def publish(run):
         event = run.events[-1]
-        if event["type"] == "evidence.received":
+        if event["type"] in ("evidence.received", "shadow.input", "navigation.input", "navigation.marker", "direction.input","adjust.input","camera.received"):
             p = event["payload"]
             for frame in p.get("frames") or [p["frame_id"]]:
                 server.photos[str(frame)] = base64.b64decode(run.images[frame].split(",")[1])

@@ -23,7 +23,7 @@ def static_log(runs):
 
 
 def render(runs, live=False):
-    if set(runs) == {"endpoint"} or (runs and all(k.startswith("endpoint-") for k in runs)):
+    if set(runs) in ({"endpoint"}, {"shadow"}, {"direction"}, {"adjust"}, {"turn"}, {"live_endpoint"}) or (runs and all(k.startswith("endpoint-") for k in runs)):
         run = next(iter(runs.values()))
         images = {}
         events = []
@@ -34,6 +34,16 @@ def render(runs, live=False):
                     raise ValueError("同一帧号的归档照片不一致")
         mode = run.events[0]["payload"].get("assessment")
         template = "memory.html" if mode in ("task_memory", "memory_tools") else "endpoint.html"
+        if "shadow" in runs:
+            template = "shadow.html"
+        if "direction" in runs:
+            template = "direction.html"
+        if "adjust" in runs:
+            template = "adjust.html"
+        if "turn" in runs:
+            template = "turn.html"
+        if "live_endpoint" in runs:
+            template = "live_endpoint.html"
         page = Path(__file__).with_name(template).read_text(encoding="utf-8")
         before, after = page.split("/*ARCHIVE*/null")
         safe = json.dumps(dict(events=events, images=images), ensure_ascii=False,
@@ -53,7 +63,7 @@ def render(runs, live=False):
 
 def export(runs, *, folder=None):
     if folder is None:
-        version = "v0.6.1" if any(k == "motion" or k.startswith(("planner","endpoint")) for k in runs) else "v0.6.0"
+        version = "v0.6.1" if any(k in ("motion","shadow","direction","adjust","turn","live_endpoint") or k.startswith(("planner","endpoint")) for k in runs) else "v0.6.0"
         folder = ROOT / "runs" / version / uuid4().hex[:12]
         folder.mkdir(parents=True)
     report = folder / "index.html"

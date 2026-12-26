@@ -19,7 +19,7 @@ class TaskMemory:
     def select(self, phase):
         # A task has at most two attempts. Never feed raw model replies back as facts.
         limits = {"goal":1, "instruction":2, "navigation":2, "stop":1,
-                  "observation":1, "decision":1, "conflict":1, "correction":1}
+                  "observation":1, "decision":1, "conflict":1, "correction":1, "travel":2}
         if phase == "initial":
             limits = {"goal":1}
         selected = []
@@ -38,6 +38,12 @@ TRANSITIONS = {
     "instruction.validated": ({"planned","replanned"}, "ready"),
     "navigation.requested": ({"ready"}, "starting"),
     "navigation.started": ({"starting"}, "running"),
+    "navigation.prediction": ({"running"}, "running"),
+    "walk.requested": ({"running"}, "walking"),
+    "walk.finished": ({"walking"}, "running"),
+    "task.cancelled": ({"new","planning","planned","ready","starting","running","walking","waiting_stop","stopped","evidence","verifying","evaluating","decided","correct","replanning","replanned","turning","accepted","supplement","held"}, "closed"),
+    "shadow.prediction": ({"running"}, "running"),
+    "shadow.ended": ({"running"}, "closed"),
     "navigation.completed": ({"running"}, "waiting_stop"),
     "robot.stopped": ({"waiting_stop"}, "stopped"),
     "robot.stop_unconfirmed": ({"waiting_stop"}, "blocked"),
@@ -49,6 +55,12 @@ TRANSITIONS = {
     "verification.decided": ({"evaluating"}, "decided"),
     "planner.requested": ({"correct"}, "replanning"),
     "planner.completed": ({"replanning"}, "replanned"),
+    "motion.requested": ({"replanned"}, "adjusting"),
+    "motion.completed": ({"adjusting"}, "waiting_motion_stop"),
+    "motion.stopped": ({"waiting_motion_stop"}, "awaiting_observation"),
+    "turn.requested": ({"replanned"}, "turning"),
+    "turn.confirmed": ({"turning"}, "stopped"),
+    "correction.held": ({"replanned"}, "held"),
     "task.completed": ({"accepted"}, "closed"),
 }
 
@@ -57,11 +69,19 @@ FIELDS = {
     "task.started": ("goal", ("goal",)),
     "instruction.validated": ("instruction", ("instruction",)),
     "navigation.started": ("execution", ("instruction","status")),
+    "navigation.prediction": ("prediction", ("frame_id","stop_prob","mode","stop_candidate","reset")),
+    "shadow.prediction": ("prediction", ("frame_id","pose","stop_prob","waypoints","mode","stop_candidate")),
+    "shadow.ended": ("inference_end", ("reason","frames","motion_sent")),
     "navigation.completed": ("navigation", ("status","simulation")),
+    "walk.finished": ("travel", ("delta","stamp","frame_id")),
+    "task.cancelled": ("outcome", ("status","reason")),
     "robot.stopped": ("stop", ("confirmed","simulation","marker")),
     "evidence.received": ("observation", ("frame_id","motion","recent_motion")),
     "verifier.completed": ("model_observation", ("result",)),
     "planner.completed": ("correction", ("result",)),
+    "motion.completed": ("motion", ("result",)),
+    "motion.stopped": ("motion_stop", ("simulation","new_observation")),
+    "turn.confirmed": ("stop", ("stamp","delta","angle_deg","confirmed")),
     "initial.completed": ("plan", ("result",)),
     "verification.conflict": ("conflict", ("reason","change")),
     "verification.decided": ("decision", ("frame_id","verdict","model_verdict","reason","observed")),
@@ -72,7 +92,7 @@ FIELDS = {
 
 
 class TaskManager:
-    def __init__(self, task_id):
+    def __init__(self, task_id, *, live_angles=(), walk_budget=0):
         self.memory = TaskMemory(task_id)
         self.state = "new"
         self.operation = None
@@ -81,6 +101,13 @@ class TaskManager:
         self.frame = 0
         self.assessments = 0
         self.last_sequence = 0
+        self.live_angles = tuple(live_angles)
+        self.after_turn = None
+        if not 0<=walk_budget<=.6:
+            raise ValueError("导航预算无效")
+        self.remaining=walk_budget
+        self.walked_ops=set()
+        self.prediction=None
 
     def apply(self, task_id, kind, payload, *, seq, source, round_id, operation, correlation):
         if self.state == "closed" or task_id != self.memory.task_id:
@@ -96,7 +123,8 @@ class TaskManager:
             self.state = "blocked"
             self.pending = None
         elif kind == "task.state_changed":
-            expected = {"insufficient":"supplement","unresolved":"correct","blocked":"blocked"}
+            expected = {"insufficient":"supplement","unresolved":"correct","blocked":"blocked",
+                        "awaiting_observation":"awaiting_observation","held":"held","stopped":"awaiting_observation"}
             if self.state != expected.get(payload["status"]):
                 raise ValueError("任务结束状态不一致")
             self.state = "closed"
@@ -104,13 +132,56 @@ class TaskManager:
             allowed, next_state = TRANSITIONS[kind]
             if self.state not in allowed:
                 raise ValueError(f"状态 {self.state} 不允许 {kind}")
-            if kind == "navigation.requested":
+            if kind == "turn.requested":
+                if (len(self.operations)!=1 or not operation or operation in self.operations or
+                        self.assessments!=1 or self.operation!=payload["parent_operation"] or
+                        self.frame!=payload["frame_id"] or payload["angle_deg"] not in (-15,15) or
+                        payload["angle_deg"] not in self.live_angles):
+                    raise ValueError("真机动作未授权、重复或依据过期")
+                self.operations.add(operation)
+                self.operation=operation
+            elif kind == "motion.requested":
+                if (not operation or operation in self.operations or len(self.operations)!=1 or
+                        payload.get("parent_operation")!=self.operation or
+                        payload["frame_id"]!=self.frame or payload.get("simulation") is not True):
+                    raise ValueError("模拟微调请求与当前任务或验收帧不一致")
+                self.operations.add(operation)
+                self.operation = operation
+            elif kind == "navigation.requested":
                 if not operation or operation in self.operations or len(self.operations) >= 2:
                     raise ValueError("重复操作或超过一次重试")
                 self.operations.add(operation)
                 self.operation = operation
-            elif self.operation != operation:
+            elif self.operation != operation and kind!="task.cancelled":
                 raise ValueError("过期的操作反馈")
+            if kind=="turn.confirmed":
+                if payload["confirmed"] is not True or not payload["stamp"]>0:
+                    raise ValueError("停稳未确认")
+                self.after_turn=payload["stamp"]
+            if kind=="navigation.prediction":
+                self.prediction=(operation,payload.get("frame_id"),payload.get("stop_prob"))
+            if kind=="walk.requested":
+                distance=payload["distance"]
+                if (operation in self.walked_ops or not operation or not .12<=distance<=min(.30,self.remaining)
+                        or not self.prediction or self.prediction[:2]!=(operation,payload["frame_id"])
+                        or not 0<=self.prediction[2]<.5 or not abs(payload["bearing"])<=12):
+                    raise ValueError("过期、重复、超范围或停止建议后的行走请求")
+                self.walked_ops.add(operation)
+                self.remaining-=distance
+                self.requested_distance=distance
+            if kind=="walk.finished":
+                if payload["settled"] is not True or not payload["camera_stamp"]>payload["stamp"]>0:
+                    raise ValueError("缺少行走停稳后照片")
+                self.after_turn=payload["stamp"]
+                self.remaining-=max(0,payload["measured"]-self.requested_distance)
+            if kind == "motion.completed":
+                result = payload["result"]
+                if (result.get("operation_id")!=operation or result.get("simulation") is not True or
+                        result.get("motion_sent") is not False or result.get("new_observation") is not False):
+                    raise ValueError("模拟微调回执无效")
+            if kind == "motion.stopped" and (payload.get("simulation") is not True or
+                                              payload.get("new_observation") is not False):
+                raise ValueError("模拟停稳不能代替新观测")
             if kind in ("initial.requested","planner.requested","verifier.requested"):
                 if self.pending or not correlation:
                     raise ValueError("重复或缺失模型请求编号")
@@ -120,6 +191,8 @@ class TaskManager:
                     raise ValueError("过期的模型响应")
                 self.pending = None
             if kind == "evidence.received":
+                if self.after_turn is not None and not payload["camera_stamp"]>self.after_turn:
+                    raise ValueError("复验照片早于停稳")
                 if payload["frame_id"] <= self.frame or self.assessments >= 2:
                     raise ValueError("过期证据或超过两次验收")
                 self.frame = payload["frame_id"]
@@ -128,7 +201,7 @@ class TaskManager:
                 if payload["frame_id"] != self.frame:
                     raise ValueError("验收与当前证据不符")
                 next_state = {"ARRIVED":"accepted", "NEED_EVIDENCE":"supplement",
-                              "TOO_FAR":"correct", "WRONG_TARGET":"correct"}[payload["verdict"]]
+                              "TOO_FAR":"correct", "WRONG_TARGET":"correct","MISALIGNED":"correct"}[payload["verdict"]]
             self.state = next_state
         self.last_sequence = seq
         if kind in FIELDS:

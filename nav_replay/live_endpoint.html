@@ -1,0 +1,89 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Go2 · 终点纠错</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5fa;color:#182e47;font:15px/1.6 system-ui}
+header{background:#132c45;color:white;padding:18px 4%;display:flex;justify-content:space-between;align-items:center}
+h1,h2,p,figure{margin:0}h1{font-size:20px}h2{font-size:17px;margin-bottom:10px}header span{color:#93e8d4}
+main{margin:22px auto;width:94%;max-width:1500px;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);gap:20px}
+section,aside{background:white;border:1px solid #dbe5ef;border-radius:16px;padding:20px;margin-bottom:16px}
+aside{max-height:86vh;overflow:auto;position:sticky;top:12px}summary{cursor:pointer;padding:9px 0;border-bottom:1px solid #edf1f5}details[open]{background:#f3f8ff}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}small,figcaption{color:#4e657e}
+#images{display:flex;gap:12px}figure{flex:1;min-width:0}img{width:100%;border-radius:10px}
+#choice,#status{font-weight:600;color:#00655b}#status{padding:12px;background:#dcf5ee;border-radius:8px;margin:12px 0}
+#metrics{background:#edf3fb;padding:10px;border-radius:8px;margin-top:12px}
+article{border-left:3px solid #42a99d;padding:8px 14px;margin:12px 0;background:#f4f9fa}
+#strip{display:flex;gap:6px;overflow:auto;margin-top:10px}#strip img{width:65px;cursor:pointer}
+@media(max-width:850px){main{display:block}aside{position:static}}
+</style>
+<header><h1>Navigate Planner　/　终点纠错</h1><span id="mode">连接中</span></header>
+<main><div><section><h2 id="goal">等待 Go2 与推理服务</h2><small id="scope"></small>
+<div id="status">正在读取任务…</div><div id="images"></div><div id="strip"></div>
+<div id="metrics">等待同步位姿</div></section>
+<section><h2 id="title">VLN 推理 · 不下发行走轨迹</h2><p id="nav"></p><div id="pred"></div>
+<div id="walk" hidden><article id="lidar"></article><b id="leg"></b><svg viewBox="0 0 510 180" width="100%" aria-label="机身坐标轨迹">
+<path stroke="#bfd0db" d="M20 90H485 M30 15V165 M240 15V165 M450 15V165"/>
+<g fill="#48617e" font-size="12"><text x="12" y="12">左</text><text x="18" y="178">0</text><text x="223" y="178">0.5m</text><text x="438" y="178">1m</text><text x="455" y="82">前</text></g>
+<polyline id="forecast" stroke="#6175d5" stroke-width="3" stroke-dasharray="6 4" fill="none"/>
+<polyline id="actual" stroke="#007560" stroke-width="4" fill="none"/>
+<circle id="obstacle" r="5" fill="#bc422b" visibility="hidden"/></svg>
+<small>前向短段局部坐标 · 蓝虚线为 VLN 预测，绿色为实测，红点为最近回波</small></div></section>
+<section><h2>千问验收与工具选择</h2><div id="decisions"></div><p id="choice"></p></section></div>
+<aside><h2>交互时间线 · 展开查看原始记录</h2><div id="log"></div></aside></main>
+<div id="fallback"><!--LOG--></div>
+<script>
+const archive=/*ARCHIVE*/null,$=id=>document.getElementById(id)
+const names={'task.started':'任务开始','initial.requested':'读取目标','initial.completed':'初始方案','instruction.validated':'英文目标校验','navigation.requested':'请求 VLN','navigation.started':'推理会话启动','navigation.input':'提交推理帧','navigation.prediction':'收到预测','navigation.completed':'连续停止建议','capture.requested':'请求实拍','service.ready':'底盘状态','camera.received':'照片与位姿','service.finished':'采集完成','robot.stopped':'静止已核实','evidence.received':'选取验收证据','memory.saved':'保存记忆','verifier.requested':'发给千问 · 验收','verifier.completed':'千问回复','verification.decided':'验收结论','planner.requested':'发给千问 · 选择纠错工具','planner.completed':'千问决策','tool.requested':'请求工具','tool.started':'调用工具','tool.completed':'工具回执','turn.requested':'请求真机微调','motion.reserve':'切换控制权','motion.started':'转向开始','motion.zero':'已收零','motion.settled':'停稳反馈','turn.confirmed':'转后实拍完成','task.completed':'验收通过','task.state_changed':'任务结束','system.error':'已中止','correction.checked':'纠错指令通过'}
+let n=0,err='',last,first,done=false,alignment=false
+const src=i=>archive?archive.images[i]:'/photo/'+i
+Object.assign(names,{'walk.planned':'选择短段','walk.requested':'登记行走','walk.progress':'行走反馈','walk.finished':'短段已停稳','lidar.checked':'雷达检查','walk.inhibited':'行走拦截','inspection.requested':'发给千问 · 现场复核','inspection.completed':'现场复核结果','task.cancelled':'任务已取消'})
+let path='30,90',moving=false
+function point(x,y){return (30+x*420)+','+(90-y*145)}
+function photo(p,label){
+ let f=document.createElement('figure'),im=new Image(),c=document.createElement('figcaption')
+ im.src=src(p.frame_id);c.textContent=label+' #'+p.frame_id+' · '+p.pose.yaw.toFixed(2)+'° · XY ('+p.pose.x.toFixed(3)+', '+p.pose.y.toFixed(3)+') m'
+ f.append(im,c);return f
+}
+function show(e){
+ const k=e.type,p=e.payload,d=document.createElement('details'),s=document.createElement('summary'),b=document.createElement('pre')
+ const label=k==='navigation.completed'&&p.status==='segment_limit'?'短段结束':k==='motion.started'&&p.target_m?'开始行走':names[k]
+ const text=(label||k)+(p.frame_id?' #'+p.frame_id:'')+(p.name?' · '+p.name:'')
+ s.textContent=new Date(e.occurred_at).toLocaleTimeString()+'　'+text
+ b.textContent=JSON.stringify(e,null,2);d.append(s,b);$('log').prepend(d)
+ if(!done&&k!=='memory.saved')$('status').textContent=text
+ if(k==='task.started'){alignment=p.alignment_only;$('goal').textContent=p.goal;$('scope').textContent=p.angles.length?'真机 · 最多一次原地 ±15°　/　无自动补转':'只读 · 未授权运动'}
+ if(e.mode==='walk'){
+ $('walk').hidden=false;$('title').textContent='短程导航 · 轨迹与现场反馈'
+ if(k==='task.started')$('scope').textContent=p.armed?'真机短段 · 累计目标 ≤ 0.60 m · 一次纠错':'现场只读 · 未授权行走'
+ if(k==='lidar.checked'){let q=p.nearest_xyz;$('lidar').textContent=(p.clear?'近区未触发拦截':'近区受阻')+' · '+p.scans+' 扫 · '+(q?'前方 '+q[0].toFixed(2)+' m，左向 '+q[1].toFixed(2)+' m':'未检出近距回波')
+ $('obstacle').setAttribute('visibility',q?'visible':'hidden');if(q){$('obstacle').setAttribute('cx',30+420*q[0]);$('obstacle').setAttribute('cy',90-145*q[1])}}
+ if(k==='navigation.started')moving=false
+ if(k==='navigation.prediction'&&!moving)$('forecast').setAttribute('points','30,90 '+p.waypoints.map(a=>point(a[0],a[1])).join(' '))
+ if(k==='walk.planned'){$('leg').textContent='第 '+p.slot+' 点 · '+p.distance.toFixed(2)+' m · '+p.bearing.toFixed(1)+'°';moving=true;path='30,90';$('actual').setAttribute('points',path)}
+ if(k==='walk.progress'||k==='walk.finished'){path+=' '+point(p.delta.forward,p.delta.left);$('actual').setAttribute('points',path)}
+ if(k==='walk.inhibited')$('leg').textContent=p.reason
+ if(k==='inspection.completed')$('choice').textContent='千问现场观察 · '+p.result.reason
+ if(k==='task.cancelled'){done=true;$('status').textContent=p.reason}
+ }
+ if(k==='navigation.started')$('nav').textContent=p.instruction
+ if(k==='navigation.prediction')$('pred').textContent='第 '+e.round_id+' 轮 · #'+p.frame_id+'　停止概率 '+(100*p.stop_prob).toFixed(1)+'%　连续 '+p.hits+'/2　'+p.latency_ms+' ms'
+ if(k==='camera.received'){
+ last=p;let t=new Image();t.src=src(p.frame_id);t.title='#'+p.frame_id+' '+p.purpose;t.onclick=()=>$('images').replaceChildren(photo(p,p.purpose))
+ $('strip').append(t);$('images').replaceChildren(...(first&&first!==p?[photo(first,'首次验收')]:[]),photo(p,p.purpose))
+ }
+ if(k==='evidence.received'&&!first)first=last
+ if(p.delta){const a=p.delta;$('metrics').textContent='偏航变化 '+a.turn.toFixed(2)+'°　前移 '+(a.forward*100).toFixed(1)+' cm　左移 '+(a.left*100).toFixed(1)+' cm'}
+ if(k==='verification.decided'){let a=document.createElement('article');a.textContent='第 '+e.round_id+' 轮 · '+p.verdict+'　门的位置 · '+({LEFT:'偏左',RIGHT:'偏右',CENTER:'居中',UNKNOWN:'未知'})[p.observed]+'　距离 · '+({AT_DOOR:'门旁',DISTANT:'仍远',UNKNOWN:'未知'})[p.proximity]+'。'+p.reason;$('decisions').append(a)}
+ if(k==='tool.requested')$('choice').textContent=p.name+'　'+p.arguments
+ if(k==='system.error')err=p.error
+ if(k==='task.completed'||k==='task.state_changed'){done=true;$('status').textContent=({accepted:alignment?'千问判定已对准 · 未验收距离':'千问判定到达',unresolved:'纠错后仍未达到目标',insufficient:'证据不足',blocked:'已中止 · '+err,held:'暂缓纠错'})[p.status]}
+}
+async function poll(){
+ try{let rows=archive?archive.events:await(await fetch('/events')).json()
+ for(;n<rows.length;n++)show(rows[n])
+ $('mode').textContent=(archive?'归档':'实时')+' · '+n+' 条记录';$('fallback').hidden=true
+ }catch(e){$('mode').textContent='读取失败';$('fallback').hidden=false}
+ if(!archive&&!done)setTimeout(poll,300)
+}
+poll()
+</script></html>

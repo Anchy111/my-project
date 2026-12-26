@@ -73,8 +73,14 @@ def decision(answer, frame, distance, tolerance):
     return verdict
 
 
+@dataclass(frozen=True)
+class EndCorrection:
+    status: str
+
+
 class Endpoint:
     mode = "reference"
+    event_mode = "simulation"
 
     def goal(self, target):
         return TARGETS[target][0]
@@ -90,7 +96,7 @@ class Endpoint:
         self.prior = {}
 
     def emit(self, source, kind, payload, operation=None):
-        self.run.emit(source, kind, payload, mode="simulation", stamp=datetime.now(timezone.utc).isoformat(),
+        self.run.emit(source, kind, payload, mode=self.event_mode, stamp=datetime.now(timezone.utc).isoformat(),
                       task_id=self.task, round_id=self.round, operation_id=operation or self.operation,
                       correlation_id=self.correlation)
         print(json.dumps(self.run.events[-1], ensure_ascii=False), file=self.journal, flush=True)
@@ -178,6 +184,20 @@ class Endpoint:
     def alternatives(self, target, current):
         return routes(target)[1:]
 
+    def correction_instruction(self, target, current, summary):
+        correction = self.ask("planner", self.cfg["correct"], dict(goal=self.goal(target), previous=current,
+                              evidence=summary, allowed=self.alternatives(target,current)), [])
+        return checked_route(target, correction.get("instruction"), current)
+
+    def next_observation(self, stop, frame, current, previous):
+        if stop is None:
+            if self.round >= 2 or frame-1 <= previous:
+                raise ValueError("超出重试上限或模拟停稳标记未更新")
+            stop = self.simulate(frame, current)
+        else:
+            self.emit("manager", "evidence.requested", dict(reason="原操作补证，不重启导航"))
+        return stop, frame
+
     def scenario(self, case):
         target = case["target"]
         goal = self.goal(target)
@@ -187,12 +207,7 @@ class Endpoint:
         stop = None
         previous = 0
         for index, frame in enumerate(case["frames"]):
-            if stop is None:
-                if self.round >= 2 or frame-1 <= previous:
-                    raise ValueError("超出重试上限或模拟停稳标记未更新")
-                stop = self.simulate(frame, current)
-            else:
-                self.emit("manager", "evidence.requested", dict(reason="原操作补证，不重启导航"))
+            stop, frame = self.next_observation(stop, frame, current, previous)
             summary = self.verify(target, frame, stop, previous, history)
             previous = frame
             history.append(summary)
@@ -202,9 +217,9 @@ class Endpoint:
                 return "insufficient" if summary["verdict"] == "NEED_EVIDENCE" else "unresolved"
             if summary["verdict"] == "NEED_EVIDENCE":
                 continue
-            correction = self.ask("planner", self.cfg["correct"], dict(goal=goal, previous=current,
-                                  evidence=summary, allowed=self.alternatives(target,current)), [])
-            current = checked_route(target, correction.get("instruction"), current)
+            current = self.correction_instruction(target, current, summary)
+            if isinstance(current, EndCorrection):
+                return current.status
             self.emit("manager", "instruction.validated", dict(instruction=current, goal=goal))
             stop = None
         raise ValueError("缺少终点样本")

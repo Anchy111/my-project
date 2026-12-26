@@ -1,0 +1,50 @@
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Go2 · 位姿微调复核</title>
+<style>
+body{background:#f2f5f9;color:#162542;font:16px/1.6 system-ui;margin:3% auto;width:94%;max-width:1300px}
+header,main,#photos{display:flex;gap:16px}header{align-items:center;justify-content:space-between}
+h1{font-size:24px}small,summary{color:#48617e}strong{color:#007766}
+section,aside{background:white;padding:20px;border:1px solid #dbe4ee;border-radius:16px;min-width:0}
+section{flex:2}aside{flex:1;max-height:78vh;overflow:auto}figure{margin:0;width:50%}
+img{width:100%;border-radius:10px}summary{cursor:pointer;padding:9px 0;border-bottom:1px solid #edf1f5}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#result{background:#e7f6f4;padding:16px;border-radius:10px;white-space:pre-wrap}
+#delta{font-size:20px;font-weight:600} @media(max-width:850px){main{display:block}aside{margin-top:16px}}
+</style>
+<header><h1>Navigate Planner　<small>Go2 / 位姿复核</small></h1><strong id="state">正在读取事件…</strong></header>
+<main><section><h3 id="task"></h3><div id="photos"></div><p id="delta"></p><p id="result">等待数据</p><small id="health"></small></section>
+<aside><b>交互记录 · 点击查看原文</b><div id="log"></div></aside></main>
+<div id="fallback"><!--LOG--></div>
+<script>
+const archive=/*ARCHIVE*/null, el=id=>document.getElementById(id)
+const labels={'task.started':'任务开始','service.ready':'底盘状态','evidence.received':'照片与位姿','motion.reserve':'请求控制权','motion.started':'开始左转','motion.zero':'已发送零速','motion.settled':'停稳反馈','model.prepared':'发给千问','model.completed':'千问回复','service.finished':'采集完成','task.completed':'复核结束','service.failed':'狗端中断','task.failed':'任务中断'}
+let count=0
+function show(e){
+ const p=e.payload,k=e.type,d=document.createElement('details'),s=document.createElement('summary'),b=document.createElement('pre')
+ s.textContent=e.occurred_at.slice(11,19)+' UTC · '+(labels[k]||k)
+ b.textContent=JSON.stringify(e,null,2);d.append(s,b);el('log').append(d)
+ el('state').textContent=(archive?'归档':'实时')+' · '+(labels[k]||k)
+ if(k==='task.started')el('task').textContent=p.real_motion?'真机测试 · 目标左转 '+p.target_deg+'°':'静止对照 · 未发送运动指令'
+ if(k==='review.delayed')el('task').textContent='左转 8° · 延迟补拍，原任务中断，未连续确认停稳'
+ if(k==='service.ready')el('health').textContent='采集前 error_code = '+p.error_code+'　电量 '+p.soc+'%　速度发布端 '+p.publishers.join(' / ')
+ if(k==='evidence.received'){
+ const f=document.createElement('figure'),img=new Image(),c=document.createElement('figcaption')
+ img.src=archive?archive.images[p.frame_id]:'/photo/'+p.frame_id
+ c.textContent='#'+p.frame_id+'　X '+p.pose.x.toFixed(3)+' m　Y '+p.pose.y.toFixed(3)+' m　偏航 '+p.pose.yaw.toFixed(2)+'°'
+ f.append(img,c);el('photos').append(f)}
+ if(p.delta)el('delta').textContent='偏航变化 '+p.delta.turn.toFixed(2)+'°　前移 '+(p.delta.forward*100).toFixed(1)+' cm　左移 '+(p.delta.left*100).toFixed(1)+' cm'
+ if(k==='model.prepared')el('result').textContent='千问正在比对两帧…'
+ if(k==='task.completed')el('result').textContent=p.assessment?'千问 · '+p.assessment.verdict+'\n'+p.assessment.reason:'仅采集，未请求千问'
+ if(k.endsWith('failed'))el('result').textContent+='\n中断 · '+p.reason
+}
+async function poll(){
+ try{const rows=archive?archive.events:await (await fetch('/events')).json()
+ for(;count<rows.length;count++)show(rows[count])
+ el('fallback').hidden=true
+ }catch(e){el('state').textContent='读取失败，请检查服务';el('fallback').hidden=false}
+ if(!archive)setTimeout(poll,350)
+}
+poll()
+</script></html>

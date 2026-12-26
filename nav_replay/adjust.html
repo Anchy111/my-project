@@ -1,0 +1,146 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self' data:;connect-src 'self';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>Navigate Planner · 位姿微调实验</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5fa;color:#172741;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;margin:0}
+main{max-width:1510px;margin:auto;padding:20px}header,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,nav{margin-bottom:14px}header b{font-size:21px}header span{color:#5142bc;font-weight:600}
+#state{margin-left:auto;padding:6px 11px;border-radius:9px;color:#006c5b;background:#d7f6ed}
+article{background:white;border:1px solid #dce3ed;border-radius:14px;padding:15px;min-width:0}
+h2,h3,p{margin:3px 0 8px}h2{font-size:17px}h3{font-size:16px}small{color:#516581;font-size:13px}
+button,select{border:1px solid #dde2f4;border-radius:9px;color:#4335ab;background:#f5f5ff;padding:7px 12px;font:inherit;cursor:pointer}
+button.on{background:#5244bf;color:white}input{accent-color:#5144bc;flex:1}
+#cases{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+#cases button{text-align:left;white-space:pre-line;background:white;color:#213658;padding:12px;border-radius:12px}
+#cases button.on{border:2px solid #5144bc;background:#f3f0ff;color:#4230a9;padding:11px}
+.grid{display:grid;grid-template-columns:1fr 1fr 1.28fr;gap:12px;margin-bottom:14px}
+.lower{display:grid;grid-template-columns:1fr 2fr;gap:12px}
+img,canvas{width:100%;display:block;border-radius:9px;margin:7px 0}canvas{background:#f5f8fc}
+strong,.green{color:#00745e}.purple{color:#5144bc}.orange,#error{color:#af4f12}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7fc;padding:10px;border-radius:8px;font:13px/1.6 Consolas,monospace;max-height:420px;overflow:auto}
+summary{cursor:pointer}details{border-top:1px solid #e5e8f5;padding:6px 0}
+#timeline{max-height:385px;overflow:auto}#timeline button{display:block;text-align:left;width:100%;margin:3px 0}
+#decision{background:#f4f2ff;border-radius:8px;padding:10px;overflow-wrap:anywhere}
+#decision b{font-size:18px;color:#5144bc}#steps{font-variant-numeric:tabular-nums}
+@media(max-width:940px){.grid,.lower,#cases{grid-template-columns:1fr}main{padding:10px}img,canvas{max-height:325px;object-fit:contain}}
+</style>
+<main>
+<header><b>Navigate Planner</b><span>0.6.1 / 13　自主微调</span><small>真实千问与 VLN · 仅模拟位姿 · 无硬件连接</small><div id="state">等待输入</div></header>
+<div id="error"></div><div id="goal"></div><div id="cases"></div>
+<nav><button id="follow" class="on">跟随最新</button><button id="play">从头回放</button><input id="seek" type="range" min="0" max="0" value="0" aria-label="时间线"><span id="steps"></span></nav>
+<div class="grid">
+<article><h2>固定实拍与里程计</h2><img id="photo" alt="等待 B 组图片"><p id="pose"></p><small id="delta"></small></article>
+<article><h2>机体朝向对照</h2><canvas id="plot" width="640" height="465"></canvas>
+<div class="line"><small>灰 · 初始</small><small class="orange">橙 · VLN 末点</small><small class="green">绿 · 模拟结果</small></div>
+<div id="prediction"></div></article>
+<article><h2>千问决策与工具回执</h2><div id="decision"></div><p id="after"></p><small>模拟器只更新平面位姿，不合成相机图像。各组独立初始化，未验证实际移动效果。</small></article>
+</div>
+<div class="lower">
+<article><h2>交互时间线</h2><div id="timeline"></div></article>
+<article><h2 id="heading">事件详情</h2><div id="inspect"></div></article>
+</div><section id="fallback"><!--LOG--></section></main>
+<script>
+const archive=/*ARCHIVE*/null,$=id=>document.getElementById(id);
+const put=(id,str)=>$(id).textContent=str,fmt=(n,k=2)=>Number(n).toFixed(k),deg=n=>(n>0?'+':'')+fmt(n)+'°';
+const add=(el,tag,text)=>{const x=document.createElement(tag);x.textContent=text;el.append(x);return x};
+const detail=(el,title,obj)=>{const d=add(el,'details','');add(d,'summary',title);add(d,'pre',JSON.stringify(obj,null,2));return d};
+const labels={'adjust.input':'加载照片与里程计','task.started':'创建独立任务','navigation.requested':'发送 VLN 指令','navigation.prediction':'返回五点预测','model.prepared':'发给千问','model.completed':'千问回复','tool.requested':'主动调用','tool.started':'通过校验','tool.failed':'拒绝执行','tool.completed':'模拟执行完成','memory.saved':'写入任务记忆','task.ended':'本组结束','adjust.finished':'实验结束','system.error':'异常'};
+const phase={decision:'决策',feedback:'回执复核'},statuses={adjusted:'已模拟微调',stop:'模拟停止',no_call:'未调用工具',blocked:'中断',rejected:'已拒绝'};
+let events=[],index=0,following=true,timer;
+function args(e){try{return JSON.parse(e.payload.arguments)}catch{return {}}}
+function action(e){
+ if(!e)return '';
+ const a=args(e),name=e.payload.name;
+ if(name==='turn_relative')return (a.angle_deg>0?'左转 ':'右转 ')+Math.abs(a.angle_deg)+'°';
+ if(name==='move_forward')return '前进 '+a.distance_m+' m';
+ return name==='stop_motion'?'停止':name;
+}
+function pose(p){return 'x '+fmt(p.x,4)+' m　y '+fmt(p.y,4)+' m　偏航 '+deg(p.yaw_deg)}
+function draw(pred,tool){
+ const c=$('plot').getContext('2d'),x=320,y=226;
+ c.clearRect(0,0,640,465);c.font='22px system-ui';c.textAlign='center';
+ const line=(a,b,d,e,color,width)=>{c.beginPath();c.strokeStyle=color;c.lineWidth=width;c.moveTo(a,b);c.lineTo(d,e);c.stroke()};
+ for(let r of [55,110,166]){c.beginPath();c.strokeStyle='#d8e1ec';c.lineWidth=2;c.arc(x,y,r,0,7);c.stroke()}
+ line(45,y,595,y,'#d8e1ec',2);line(x,43,x,412,'#d8e1ec',2);
+ c.fillStyle='#536480';c.fillText('前 0°',x,30);c.fillText('左 +90°',73,y-14);c.fillText('右 −90°',562,y-14);
+ function arrow(a,len,color){
+  const tx=x-len*Math.sin(a),ty=y-len*Math.cos(a);
+  line(x,y,tx,ty,color,7);for(let k of [-.55,.55])line(tx,ty,tx+19*Math.sin(a+k),ty+19*Math.cos(a+k),color,6)
+ }
+ arrow(0,166,'#8496ad');
+ if(pred)arrow(pred.waypoints[4][2],146,'#d96725');
+ if(tool){
+  const r=tool.result;
+  arrow((r.after.yaw_deg-r.before.yaw_deg)*Math.PI/180,125,'#018670')
+ }
+ c.beginPath();c.fillStyle='#203756';c.arc(x,y,10,0,7);c.fill();c.fillText('仅比较角度，箭头长度不代表位移',x,444)
+}
+function stop(){clearInterval(timer);timer=null;following=false;$('follow').className='';put('play','从头回放')}
+function jump(i){stop();show(i)}
+function show(i){
+ if(!events.length)return;
+ index=i;const e=events[i],input=events[0].payload,cfg=input.config,past=events.slice(0,i+1);
+ const task=e.task_id||past.filter(x=>x.task_id).at(-1)?.task_id;
+ const group=past.filter(x=>x.task_id===task&&task),get=t=>group.find(x=>x.type===t),p=t=>get(t)?.payload;
+ const pred=p('navigation.prediction'),request=get('tool.requested'),done=p('tool.completed'),fail=p('tool.failed')||p('system.error');
+ const decision=group.find(x=>x.type==='model.completed'&&x.payload.phase==='decision')?.payload.message;
+ put('goal',cfg.goal+'　·　每组最多一次模拟动作，千问仅见观测及可选的预测数据，不接收 VLN 英文指令。');
+ $('cases').replaceChildren();
+ cfg.cases.forEach((spec,j)=>{
+  const all=events.filter(x=>x.task_id===events[0].run_id+'-'+(j+1)),end=all.find(x=>x.type==='task.ended')?.payload.status;
+  const a=all.find(x=>x.type==='tool.requested'),pr=all.find(x=>x.type==='navigation.prediction')?.payload;
+  const btn=add($('cases'),'button',spec.label+'　'+(statuses[end]||(all.length?'进行中':'等待'))+'\n'+(pr?'末点 '+deg(pr.waypoints[4][2]*180/Math.PI):spec.instruction?'等待预测':'无预测')+(a?'　→ '+action(a):''));
+  btn.disabled=!all.length;btn.className=task&&task===all[0]?.task_id?'on':'';btn.onclick=()=>jump(events.indexOf(all.at(-1)))
+ });
+ $('seek').value=i;put('steps',(i+1)+' / '+events.length);
+ $('photo').src=archive?archive.images[input.frame_id]:'/photo/'+input.frame_id;
+ put('pose','B 组 #'+input.frame_id+' · '+pose(input.pose));
+ const d=input.delta;
+ put('delta','组内首帧至当前 · 前向 '+d.forward_m+' m · 左向 '+d.left_m+' m · 偏航变化 '+deg(d.yaw_change_deg));
+ draw(pred,done);
+ const info=$('prediction');info.replaceChildren();
+ if(pred){
+  add(info,'b','预测末点 '+deg(pred.waypoints[4][2]*180/Math.PI)+' · 停止 '+fmt(pred.stop_prob*100)+'%');
+  add(info,'p',p('navigation.requested').instruction);
+  detail(info,'服务器原始五点与耗时',pred)
+ }else add(info,'p',p('task.started')?.instruction?'等待 VLN':'未提供 VLN 轨迹');
+ const box=$('decision');box.replaceChildren();
+ add(box,'b',request?'请求'+action(request):decision?'未调用工具':'等待千问决定');
+ if(request)add(box,'p',args(request).reason||request.payload.arguments);
+ if(decision?.content)add(box,'p',decision.content);
+ if(fail)add(box,'p',fail.error).className='orange';
+ if(done)add(box,'strong','模拟回执 · '+pose(done.result.after));
+ put('after',group.find(x=>x.type==='model.completed'&&x.payload.phase==='feedback')?.payload.message.content||'');
+ const row=$('timeline').children[i];for(const item of $('timeline').children)item.className=item===row?'on':'';
+ if(row)$('timeline').scrollTop=row.offsetTop-$('timeline').children[0].offsetTop-100;
+ put('heading',e.sequence+' · '+labels[e.type]+'　'+e.source+'　'+(e.occurred_at||''));
+ const panel=$('inspect');panel.replaceChildren();
+ const payload=e.payload;
+ if(payload.error)add(panel,'p',payload.error);
+ if(e.type==='model.prepared')add(panel,'small','图像编码已替换为帧号与 SHA-256，内容见上方实拍。');
+ detail(panel,'当前事件 · 参数及返回值',e).open=true;
+ for(const m of group.filter(x=>x.type==='model.prepared'))detail(panel,'千问'+phase[m.payload.phase]+' · 实际请求内容',m.payload.body);
+ for(const m of group.filter(x=>x.type==='memory.saved'))detail(panel,'本组记忆 · '+m.payload.item.id+' '+m.payload.item.kind,m.payload.item);
+ $('fallback').hidden=true;
+}
+function update(data){
+ for(const e of data.slice(events.length)){
+  const title=e.sequence+'　'+labels[e.type]+' '+(phase[e.payload.phase]||e.payload.name||e.payload.label||'');
+  add($('timeline'),'button',title).onclick=()=>jump(e.sequence-1)
+ }
+ events=data;$('seek').max=events.length-1;
+ const replies=events.filter(e=>e.type==='model.completed');
+ put('state',(events.at(-1)?.type==='adjust.finished'?'已结束':'联调中')+' · '+replies.length+' 次千问回复 · '+replies.reduce((s,e)=>s+(e.payload.usage.total_tokens||0),0)+' tokens');
+ show(following?events.length-1:index)
+}
+$('follow').onclick=()=>{stop();following=true;$('follow').className='on';show(events.length-1)};
+$('seek').oninput=()=>jump(+$('seek').value);
+$('play').onclick=()=>{if(timer)return stop();stop();show(0);put('play','暂停');timer=setInterval(()=>index<events.length-1?show(index+1):stop(),720)};
+async function poll(){
+ try{const list=archive?archive.events:await(await fetch('/events',{cache:'no-store'})).json();if(list.length&&(list.length!==events.length||$('error').textContent)){update(list);put('error','')}}
+ catch(e){put('error','加载异常 · '+e.message)}
+ if(!archive&&events.at(-1)?.type!=='adjust.finished')setTimeout(poll,350)
+}
+poll()
+</script></html>

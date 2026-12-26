@@ -1,5 +1,7 @@
 ssh unitree@192.168.1.75
 
+ssh -p 4332 root@172.26.32.187
+
 //运动
 
 bash ~/wxj/go2lidar_planner/run_go2lidar_motion.sh

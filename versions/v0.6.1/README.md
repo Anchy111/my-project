@@ -1,4 +1,334 @@
-# v0.6.1 里程计、千问与模拟导航
+# v0.6.1 里程计、千问与 VLN
+
+## 第十七阶段 · VLN 短程执行和任务生命周期
+
+入口为 `nav_planner.walk`。本阶段仅面向现场有人监护的平坦直道。PC 从真实 traj5 输出选择机身坐标中的短程目标，狗端复用原有 ROS 速度桥和驱动，申请控制权后按里程计跟踪短段。没有向全局规划器下发可持续执行的远端目标。暂不支持绕障、任意转弯、楼梯或无人值守。
+
+### 生命周期
+
+1. 检查独占推理缓存，采集起点照片、里程计与机身点云。每次新导航首帧重置 VLN，段内保留历史。停止概率连续两次达到 0.5 才记为停止建议。前两帧不一致时在原地追加观测。
+2. 只读模式或近区受阻时只做千问现场观察，记录 `walk.inhibited`。不把现场观察当作终点通过。执行模式仅在允许的前向角度内选择轨迹点，目标每段最多 0.30 m，整次任务最多 0.60 m。实际位移受地面和收零延迟影响。
+3. 任务管理器把预测帧与操作绑定。狗端复核决策位姿、控制权、遥控、雷达、传感器与 SSH 心跳。低速跟踪时上报 `walk.progress`，收零后等待连续静止并复拍。雷达检查只提供额外拦截，不能证明通道可通行。
+4. 区分 VLN 停止建议与短段限额。段末重新推理并用新帧验收。千问最多选一次纠错，可以在剩余预算内重导航、选择一次原地 ±15° 微调或保持静止。缺少停稳和新证据不能通过，阻断后不会自动恢复。
+
+### 操作
+
+沿用第十六阶段的设备配置、模型环境变量和缓存时间戳读取方式。以下命令限定只读现场测试，真实模型会收到照片并可能计费，要求 5803 独占。不要把密钥或实拍归档提交到仓库。
+
+```powershell
+$ts = python -c "from nav_planner.traj5 import exchange, stamp; t=stamp(exchange('/frame')); print('empty' if t is None else repr(t))"
+python -m nav_planner.walk --online --exclusive --allow-upload --device versions/v0.5.0/device.local.json --expected-ts "$ts" --port 5848
+```
+
+行走分支由显式开关 `--allow-walk` 控制。只在具备净空、无其他客户端、已确认遥控接管与现场监护的测试场地使用。运行中按 Ctrl+C 或在当前运行目录创建 `CANCEL` 文件请求取消。模型调用可能要等待返回，运动通道有独立心跳。取消不等于已停稳，紧急情况由现场遥控接管。UI 只读，无运动按钮。
+
+### 当前证据
+
+运行 `ae06d2a59f78` 使用现场照片、里程计、雷达、真实千问和真实 VLN，开启只读模式，近区检查同时报告障碍。没有发送运动命令。行走、取消、重导航、复验由 `tests/test_walk.py` 离线测试覆盖。现场短程行走和行走后复验仍待验证。
+
+## 第十六阶段 · 真机终点验收与一次纠错
+
+入口为 `nav_planner.live_endpoint`，模型提示与目标见 [live_endpoint.json](live_endpoint.json)。任务管理器负责轮次和操作编号，PC 适配器复用 SSH 连接，每次狗端服务只执行一个操作。实时页只读。千问只能使用本次提供的工具。
+
+1. Go2 静止取景，按采集顺序把同步照片送入独占的真实 traj5。初始英文指令固定，首帧重置历史，后续帧保留历史。每轮最多 8 帧，连续两帧停止概率至少 0.5 才进入验收。预测轨迹不会驱动机器狗。
+2. 停止建议后再用两帧现场观测核对静止，发送新照片、位姿和任务记忆给千问。常规目标要求门型、门外近旁与朝向均匹配。独立朝向实验只验收门外对准，仍报告远近。
+3. 若需要纠错，千问可调用 `restart_navigation`、`turn_relative` 或 `stop_motion`。重导航须保留木门和门外停止约束，新措辞通过校验才进入第二轮推理。暂缓不会向狗端发动作。没有开放前进工具。
+4. 真机转向仅接受一次 ±15°。狗端对比决策帧与新位姿，时间间隔须小于 50 秒，偏航变化小于 2°，平移小于 3 cm。通过第十五阶段的现场检查后申请控制权，转向、收零、确认停稳，再采集新照片。复验使用首次验收帧与停稳后新帧，转动量用动作前后同一会话的里程计计算。复验未通过也不补转。
+
+### 运行与复盘
+
+先按第十五阶段配置设备、SSH、百炼环境变量。PC 需要独占的 5803 隧道，服务使用 traj5。以下 PowerShell 示例启用真实模型，向千问发送现场照片及位姿，会产生费用并重置 VLN 历史。确认独占后才运行。默认不开放运动权限。保留字符串形式的缓存时间戳以避免精度损失。
+
+```powershell
+$ts = python -c "from nav_planner.traj5 import exchange, stamp; t=stamp(exchange('/frame')); print('empty' if t is None else repr(t))"
+python -m nav_planner.live_endpoint --device versions/v0.5.0/device.local.json --online --allow-upload --exclusive --expected-ts "$ts" --port 5843
+```
+
+追加 `--alignment-only` 选择朝向实验。仅在现场确认净空、站立稳定、遥控接管、无其他导航或运动客户端后，显式追加 `--allow-turn` 才会开放原地转动。每次启动都是独立任务。浏览器访问本机对应端口，展开时间线可查看每次模型请求、工具参数、反馈和记忆，图片以帧号和摘要关联。退出后打开本机 `runs/v0.6.1/<运行号>/index.html` 离线复盘，无须重连硬件。
+
+### 现场结果
+
+| 运行号 | 条件 | 结果 |
+|---|---|---|
+| 5074db9908f6 | 初始视角 | 千问判定到达，无动作。没有独立测距真值 |
+| c14d17f99b5d | 门在右边缘 | 8 帧未连续建议停止，未触发验收 |
+| 20e8c5d5d37b | 接近木门且对准 | 千问判定过远并重导航。换用 walk to 后 8 帧未连续建议停止，未行走 |
+| c3e47a881b16 | 朝向验收 | 千问漏报 approach，校验中止。后续已在提示中明确完整字段 |
+| 0752081f6f53 | 朝向验收 | 千问调用右转 15°，收零时右转 10.71°，停稳复拍时为 7.80°。复验仍偏右，未通过 |
+
+两种目标的验收条件不同。以上记录只说明现场样例中的工具行为，不能据此估计自主导航成功率。离线测试使用 `python -m unittest discover -s tests -p "test_live*.py"`。
+
+## 第十五阶段 · Go2 单次微调与双帧复核
+
+PC 端 `nav_planner.live_turn` 管理一次任务，`go2_adapter` 复用运动工具的 Command，通过已验证主机密钥的 SSH 通道启动本目录的 `go2_service.py`。服务在 Go2 本机使用现有 ROS 2 环境，随会话退出。PC 无须加入 ROS 域。无需重启一键脚本。UI 仅提供 GET 查询。
+
+### 静止对照
+
+PC 安装 Paramiko，准备本地设备 JSON，字段 `ssh` 形如 `user@host`，事先核对 SSH 主机密钥。狗端沿用现有相机、里程计、rclpy、Pillow 和宇树消息包。以下命令仅采集，不请求千问。
+
+```powershell
+python -m nav_planner.live_turn --online --device versions/v0.5.0/device.local.json --serve
+```
+
+设置本地环境变量 `DASHSCOPE_API_KEY` 并追加 `--allow-upload` 会向百炼发送两张现场照片、同步位姿和相对变化，可能产生费用。打开 http://127.0.0.1:5838/ 查看交互。退出后可直接打开 `runs/v0.6.1/<运行号>/index.html`。事件使用 schema v1，请求图片以帧号和 SHA-256 标识。照片与报告仅保存在本地运行目录。
+
+### 真机边界
+
+普通启动只读。显式开关 `--turn-left` 或 `--turn-left-15` 请求一次 15° 左转（0.50 rad/s，13° 开始收零，超时阈值 1.05 秒）。保留 `--turn-left-8` 用于对照（0.42 rad/s，6° 收零，阈值 0.48 秒）。现场需确认遥控接管、净空、站姿、独占控制和底盘正常。服务通过 S2 的 `/polar_stop` 取消规划，观察到速度输出后等待静默，结束后不自动恢复旧目标。心跳超时、反馈异常或接管会中止操作。软件收零不能替代现场急停。
+
+[宇树 SDK 仓库讨论](https://github.com/unitreerobotics/unitree_sdk2_python/issues/175) 中经人工复核的回复指出，Go2 V1.1.6 起 `SportModeState.error_code` 也用于状态机编号，100 对应 Free Walk，1002 为锁定站立。本机未独立读取固件版本。此实验仅支持持续为 100 的现场配置，同时检查遥控输入、站高、里程计和速度等条件。其他编号均不执行，不自动切换模式。
+
+停稳后重新获取时间戳晚于停稳确认的照片，使用里程计时钟偏移估算及插值。仅在两帧齐全、反馈有序时向千问请求复核。千问没有运动权限，不自动重试。任务完成表示复核流程结束，效果以模型判断及传感器记录为准。
+
+### 验证范围
+
+静止对照间隔约 2.07 秒，偏航变化 +0.035°。首次目标 8°，收零时 +4.74°，因收零期间暂停回调超过数据有效窗口而中断。跨会话补拍间隔约 44 秒，偏航差 +4.54°，千问认可方向，无法确认连续停稳。已改为发送零速时持续处理传感器回调。
+
+第二次目标 15°。收零时 +12.90°，停稳反馈 +12.20°，两张同步照片间 +12.17°，前移 0.90 cm、左移 0.75 cm。千问判定未达到目标角度。机身里程计不足以判断是否实际迈步。没有补转。离线测试运行 `python -m unittest discover -s tests -p test_live_turn.py`。
+
+## 第十四阶段 · 终点自主选择重新导航或微调
+
+在含 nav_planner 的工程目录使用 `nav_planner.loop --motion-choice`。沿用第十阶段真实 VLN、千问视觉验收和自主记忆检索。第十四阶段把[模拟运动工具](../../nav_planner/motion_tools.py)接入[终点纠错流程](../../nav_planner/recovery.py)，不向机器人发指令。途中监督和轨迹审核都关闭。原有默认模式和第十一阶段的 --free-correction 仍可独立使用。
+
+### 运行和复盘
+
+离线测试使用合成数据。复盘需要第九阶段两份本机照片和里程计归档，以及本次运行日志，另存报告，不调用模型。
+
+```powershell
+python -m unittest discover -s tests -p test_recovery.py
+python -m nav_planner.loop --review f6e8cf1d0dff
+```
+
+在线调用会向付费千问发送目标、历史记忆、所选照片、里程计和工具回执，向独占 traj5 发送实拍与英文指令。需要 DASHSCOPE_API_KEY、本机 5803 隧道、A/B 归档、图片使用权限及已关闭的运动客户端。先确认服务独占、缓存归属，再替换带引号的时间戳。每轮导航首帧重置推理历史。
+
+```powershell
+python -m nav_planner.shadow --check
+python -m nav_planner.loop --online --allow-upload --exclusive --expected-ts '替换为核实后的值' --motion-choice --serve 5837 --open
+```
+
+### 决策和状态
+
+VLN 连续两次停止概率达 0.5 后，用后续归档帧模拟停稳，再取更新的实拍验收。通过则结束，缺证据则仅补图。仅第一次判定 TOO_FAR 或 WRONG_TARGET 时启用四个纠错工具。千问同时读取验收图、本组首帧、当前里程计位姿、相对变化、历史指令和验收结论，无固定纠错候选列表，不提供 VLN 预测轨迹。两组使用相同[提示词与限额](recovery.json)，每个任务最多一次纠错、两次验收。
+
+|选择|参数与副作用|后续|
+|---|---|---|
+|restart_navigation|instruction 和 reason。英文须不同于原指令，保留棕色木门和门外停止要求|queued 表示登记，随后将新指令提交真实 VLN，按剩余归档重新推理。有停止建议、模拟停稳及新帧才允许复验|
+|turn_relative|angle_deg 和 reason。正左负右，非零且不超过 30°|以验收帧位姿为起点模拟转向，回执后进入 awaiting_observation|
+|move_forward|distance_m 和 reason。大于 0，最多 0.25 m|模拟前进，回执后进入 awaiting_observation|
+|stop_motion|reason。停止模拟，位置不变|以 stopped 结束，不标为到达|
+|不调用|文字说明|以 held 暂缓|
+
+任务管理器校验微调的来源操作、当前帧和独立操作编号。多动作、错误目标、失效操作或越界值均阻断。模拟调整后没有与动作匹配的真实新观测，不拿旧图复验。awaiting_observation 是本次回放的终态，尚不支持在线续接相机。回执复核不再注册工具。
+
+日志沿用 schema v1 和 traj5_replay，experiment.started 中 correction_mode 为 motion_choice。按 task_id、operation_id 和 correlation_id 对照 planner.completed、tool.requested、tool.completed、motion.requested、motion.completed、motion.stopped、feedback.completed 及导航反馈。看板可切换任务、定位工具结果、查看千问实际请求与原图、对比微调前后位姿。
+
+### 本机实测 f6e8cf1d0dff
+
+两组首次指令均为 `go to the brown wooden door and stop before entering it`。
+
+|场景|首轮验收|千问选择|结果|
+|---|---|---|---|
+|A 门在正前方|#4 过远|move_forward 0.25 m|模拟 x 从 −0.4285 到 −0.1785 m，y 从 −0.0276 到 −0.0255 m，偏航保持 +0.48°。无新实拍，待观测|
+|B 门偏左、正前方为柜体|#12 过远|restart_navigation|#13–15 重新推理，#16 模拟停稳，#17 复验仍过远，以 unresolved 结束|
+
+B 组实际指令为 `turn left slightly, move forward to the brown wooden door and stop before entering it`。三次预测末点相对偏航为 +89.34°、+37.08°、+15.96°，停止概率为 33.81%、55.74%、55.50%。这些是模型预测，未执行真实纠偏。A 组选择的是模拟上限，不代表实际可通行距离。
+
+共 7 次 VLN 推理、18 次千问回复、35,203 tokens、14 次成功工具调用、44 条记忆、184 条事件。单次两组回放验证了自主分支选择，不足以证明选择稳定或实机已到达。
+
+## 第十三阶段 · 统一运动工具与模拟位姿微调
+
+本阶段是独立实验。默认导航、终点验收和纠错流程均未添加轨迹审核。入口 `nav_planner.adjust` 只实例化内存模拟器，没有狗端连接、真实执行选项或运动 SDK。看板只能查看事件和回放。
+
+### 输入与执行
+
+使用 [adjust.json](adjust.json) 中的目标、提示词、模拟动作限额和三组条件。固定第九阶段 B 组第 5 张图片（全局 #13），检查原图 SHA-256 和连续里程计。三个任务各自从原始位姿开始，不共享决策或记忆。A 只使用图片和里程计，B、C 使用两条不同英文指令各自重置真实 traj5。每次只预测一帧。
+
+千问收到相同目标、彩色图、里程计位姿和组内首帧至当前的相对变化。B、C 额外附带五个机体坐标点和停止概率。送给千问的偏航统一为度，正左负右。全局里程计 yaw 不能直接表示目标方位。千问看不到实验标签、英文指令或程序的方向判断。它可以不调用工具，也可以请求一次模拟动作。只有正式函数调用经过参数校验才执行。回执以 tool 消息返回千问，复核请求不再注册工具。
+
+### 工具与模拟执行器
+
+[统一接口](../../nav_planner/motion_tools.py) 由 [实验编排器](../../nav_planner/adjust.py) 调用。所有工具都要求非空字符串 reason，说明动作依据。以下限额只用于本次平面模拟。
+
+|工具|附加参数|模拟副作用|
+|---|---|---|
+|turn_relative|angle_deg，非零，范围 −30 到 +30 度|相对转向，正左负右，更新 yaw 并归一到 [−180°,180°)|
+|move_forward|distance_m，大于 0 且不超过 0.25 米|按当前 yaw 更新 x、y，朝向不变|
+|stop_motion|无|同步返回模拟停止，保持当前位姿|
+
+例如 `turn_relative` 的参数可为 `{"angle_deg":25,"reason":"门位于左侧"}`。Limits.parse 将调用转为 Command，SimulatedMotion.execute(operation_id, command) 返回动作名、编号、前后位姿与状态。同一模拟会话重复提交相同编号和命令时返回原回执，不重复积分。编号冲突、未知工具、额外字段、非有限数值、越界值和同轮多动作请求均会拒绝。工具回执含 simulation=true、motion_sent=false 和 new_observation=false。模拟器不预测障碍物、动力学或新相机画面。
+
+事件使用 schema v1、mode=motion_trial，每组有独立 task_id。通过 model.prepared 核对请求和图片摘要，tool.requested、tool.started、tool.completed 或 tool.failed 跟踪动作。预测与工具回执写入任务短期记忆。adjusted 仅表示完成模拟位姿更新，stop、no_call、rejected、blocked 分别表示模拟停止、未调用、拒绝和实验中断。
+
+### 运行与复盘
+
+在包含 nav_planner 的目录执行。离线测试使用合成响应。复盘需本机日志及原始 B 组同步归档，创建新的 HTML，无网络请求。
+
+```powershell
+python -m unittest discover -s tests -p test_adjust.py
+python -m nav_planner.adjust --review 48607ac83426
+```
+
+在线运行需本机 5803 隧道和 DASHSCOPE_API_KEY。先确认允许上传归档、运动客户端关闭、VLN 可独占。每条 VLN 指令重置服务器历史。千问会接收图片、位姿和可选预测、工具回执并产生费用。核实缓存后替换引号内时间戳。
+
+```powershell
+python -m nav_planner.shadow --check
+python -m nav_planner.adjust --online --allow-upload --exclusive --expected-ts '替换为核实后的值' --serve 5836 --open
+```
+
+### 本机实验 48607ac83426
+
+|组|VLN 输入与末点相对偏航|千问选择|观察|
+|---|---|---|---|
+|A|不提供预测|左转 25°|根据画面选择左转|
+|B|approach the brown wooden door and stop before entering it，+64.53°|左转 25°|五点偏航为正，千问误述为向右|
+|C|turn left, go to the brown wooden door and stop before entering it，−113.03°|左转 25°|千问指出目标向左、预测向右|
+
+三次模拟偏航均从 −33.67° 变为 −8.67°，位置保持不变。共 2 次真实 VLN、6 次千问回复、8,458 tokens、3 次工具调用和 38 条事件。三组动作相同，不能确认工具调用是由轨迹冲突触发，也没有证据证明 25° 能对准目标。保留为可选研究问题，不作为主线前置条件。
+
+## 第十二阶段 · 固定单帧方向对照
+
+从含 nav_planner 的目录运行，上游仓库为 `v0.6/`。[direction.json](direction.json) 固定 B 组第 5 张实拍，即上轮纠错首帧 #13，绑定 JPEG 摘要、三条英文指令和客户端参数。使用归档位姿，不接 ROS 或运动，不调用千问。两轮分别按左、直、右和右、直、左提交，每次单独重置 VLN 历史。逐条核对服务器 /frame 回读的图片、指令、决策、距离和角度。看板为只读，约每 250 ms 更新一次，支持切换轮次、展开 5 个坐标点及逐条请求记录。
+
+离线测试用合成响应。重建本机报告需要原始归档和实验日志，不访问服务器。
+
+```powershell
+python -m unittest discover -s tests -p test_direction.py
+python -m nav_planner.direction --review 90cadd6072c4
+```
+
+在线执行前先确认本机 5803 隧道、服务器独占、运动客户端关闭、允许上传固定图片。确认缓存归属后替换带引号的时间戳。每次运行向真实 VLN 上传同一张图片六次，改变服务历史。缓存变化或请求异常即中止。
+
+```powershell
+python -m nav_planner.shadow --check
+python -m nav_planner.direction --exclusive --allow-upload --expected-ts '替换为核实后的值' --serve 5835 --open
+```
+
+### 本机实验 90cadd6072c4
+
+|指令|末点前向 x（m）|末点左向 y（m）|相对偏航 ψ|停止概率|客户端分支估算|
+|---|---:|---:|---:|---:|---|
+|turn left, go to the brown wooden door|0.121|−0.136|−109.6°|3.51%|原地右转 60°|
+|go straight to the brown wooden door|0.088|−0.131|−111.2°|14.51%|原地右转 60°|
+|turn right, go to the brown wooden door|0.102|−0.166|−106.9°|1.97%|原地右转 60°|
+
+同一条指令换顺序后，各点轨迹、停止概率和模式完全一致。直行明确使用 go straight，三组均省略旧实验的门外停止后缀。指令影响了数值，但在这张图上未形成三种不同转向。两轮复测共用一张照片，不能据此估计模型在其他场景的准确率。
+
+### 坐标和客户端分支核对
+
+- 服务器参考文件 test_server_traj5_viz.py 中 _build_response 直接返回模型的五点和 ψ。六次实测用 d·cos(φ)、d·sin(φ) 还原 x、y，最大位置误差约 6.70×10⁻⁹ m，ψ 与 waypoints 的第三列一致。额外核对最后一条左转缓存，按服务声明的通道布局用 atan2(sin_psi, cos_psi) 复算五个偏航，误差小于 7×10⁻⁸ rad。原始通道只核对了最后一次请求。本机记录为 left-cache-check.json。
+- 只读核实狗端 http_internvla_client_traj5.py 与转移包参考脚本 SHA-256 一致，为 `18599f3dfaaca3fc05ba982ee03ff0313e4a0d99849e8c6058f46edd9ebbd6fe`。按 _execute_waypoints 和 _execute_turn_chain 离线估算，五点最大半径小于 0.20 m 时直接采用 P5 偏航，正左负右，限幅 60°、按 15° 量化。这六次都满足该条件，未走位置目标分支。未向机器人发送任何动作。
+- 普通位置目标的坐标换算为 `X = X0 + cos(a)·x − sin(a)·y`、`Y = Y0 + sin(a)·x + cos(a)·y`，目标朝向为 `wrap(a + ψ)`。归档偏航 a 由度转弧度。五点均做了投影与逆变换核对，往返最大误差小于 3×10⁻¹⁷ m。现场实时姿态、下游路由和实际运动未验证。
+- 事件沿用 schema v1，mode 为 direction。direction.input 绑定图片与配置，direction.preflight、direction.requested、direction.predicted、direction.checked 共享每条请求的 operation_id，最终为 direction.finished 或 direction.failed。
+
+## 第十一阶段 · 视觉自主纠错
+
+第十阶段入口保持原行为。加 `--free-correction` 后，首次规划仍用原候选列表，纠错请求不含 allowed。[纠错提示词](correction.json) 定义英文动作语法，千问根据当前帧和任务首帧、历史指令、最新验收结论及相对运动组合新指令。两张纠错照片由程序自动附带，与终点验收时千问主动调用 get_frame 分开记录。位移单位为米，偏航变化为度，均不代表与目标的真实距离。
+
+只支持本组单扇门任务。校验器允许可选的左右转向、接近棕色木门及门外停止。保留原始回复，统一大小写和标点，转向短语紧接的 and 可规范为逗号。换目标、附加动作、重复原指令、丢失停止条件时不重启。校验通过只能说明指令格式和目标符合要求，模型的预测方向需要单独核对。
+
+### 复现
+
+从包含 nav_planner 的目录运行。以下两条命令不访问模型。复盘需有本机日志和第九阶段两组原始同步归档，报告保留首次 B 组被拦截的记录。
+
+```powershell
+python -m unittest discover -s tests -p test_correction.py
+python -m nav_planner.loop --review 0986c9f901fe 513225ec1fff
+```
+
+在线运行会向付费千问发送任务记忆、照片与相对位姿，向真实 traj5 发送照片和英文指令。确认授权、运动客户端关闭并独占实例后，先检查服务和缓存归属，再替换带引号的时间戳。可附加 `--case B` 单独新建 B 组任务。首帧重置历史，模拟停稳，无运动。
+
+```powershell
+python -m nav_planner.shadow --check
+python -m nav_planner.loop --online --allow-upload --exclusive --expected-ts '替换为核实后的值' --free-correction --serve 5832 --open
+```
+
+### 实测结果
+
+两组首次指令均为 `go to the brown wooden door and stop before entering it`。系统传给千问的纠错照片依次为 A 组 #4、#1 和 B 组 #12、#9，组内首帧至验收帧偏航变化分别为 +0.04°、−0.08°。两组首轮均判定过远。
+
+|任务|真实 VLN 收到的纠错指令|纠错后停止概率|最后状态|
+|---|---|---|---|
+|A|move forward to the brown wooden door and stop before entering it|60.91%、58.13%|再次建议停止，千问复验仍判过远|
+|B 补跑|turn left, go to the brown wooden door and stop before entering it|11.76%、28.54%、32.59%、37.48%、33.55%、37.57%、39.79%、47.56%|片段结束，未触发第二次停稳及验收|
+
+B 首次输出使用 turn left and go to，旧校验器只接受逗号，因此在发图重启前拦截。修正连接词处理后重新运行 B，千问再次使用相同措辞。按本机转移包的参考客户端约定，正偏航向左。B 纠错后 8 帧的第 5 个预测点偏航均为负值，与左转要求相反。看板展示每帧预测，不将其作为实测运动或到达依据。尚未定位差异来自模型、坐标约定还是部署实现。
+
+合计 247 条事件、20 次千问请求、33,336 tokens、16 次真实 VLN 推理、11 次成功记忆工具调用。统计含被拦截的首次 B 组。归档不会因指令变化而改变，不能由此评价真实纠偏成功率。
+
+## 第十阶段 · 真实推理、模拟停稳、千问验收与自动纠错
+
+从含 nav_planner 的工程目录运行。上游目录为 `v0.6/`。本阶段只读第九阶段的两组本机归档，不连接狗端，不调用运动 SDK。保留第八阶段的任务内记忆、按需取图与验收策略，关闭途中监督。线上有两个实际外部服务，图片和里程计来自原采集时刻，停稳反馈由程序模拟。
+
+### 运行与复盘
+
+离线测试使用合成输入。复盘需要本机原始日志和两份归档，不发网络请求，输出新目录的 HTML。
+
+```powershell
+python -m unittest discover -s tests -p test_loop.py
+python -m nav_planner.loop --review fdb37c1dda25
+```
+
+在线实验读取 [loop.json](loop.json) 指定的 `runs/go2-aa059fd7f4` 和 `runs/go2-live-9b`。按配置顺序给图片分配全局编号，A 为 1–8，B 为 9–20。目录沿用第九阶段的同步格式。Qwen 使用 DASHSCOPE_API_KEY，产生费用，接收目标、任务上下文、验收照片、相对里程计和主动选取的历史照片。traj5 通过 5803 接收推理帧与英文指令。确认有权上传，运动客户端关闭、实例独占后再执行。检查缓存归属并用带引号的实际时间戳或 'empty' 替换占位符。每次新指令的第一帧都会重置推理历史。
+
+```powershell
+python -m nav_planner.shadow --check
+python -m nav_planner.loop --online --allow-upload --exclusive --expected-ts '替换为核实后的值' --serve 5831 --open
+```
+
+### 交互规则
+
+1. 每组单独创建任务。千问从允许的三条指令中选择，程序检查木门目标和门外停止约束。
+2. 依次输入真实图片，核对服务器回读结果。连续两帧停止概率 ≥ 0.5 后结束本轮。没有停止建议、缓存冲突或剩余帧不足均不能验收。
+3. 下一帧标记模拟停稳，检查与上一帧的相对运动。再取更新的一帧给千问。记忆工具只能读本组、当前证据之前的照片。千问可选择不调用工具。
+4. 验收通过即结束。证据不足时只补一帧。判定过远或目标不符时由千问在其余两条指令中选择，再用后续图片启动一轮真实推理。延用每组最多两次验收的限制，不循环重放。未通过记为 unresolved，缺证据记为 insufficient，异常记为 blocked。
+5. 看板顶部切换任务，点轮次和帧号定位 VLN 输入与五个预测点。中间区分默认发送、主动检索和本地保留的记忆。右栏查看各次提示词、照片、工具返回、用量和千问回复。日志采用 schema v1、mode=traj5_replay，navigation.prediction 为模型输出，robot.stopped 的 simulation=true 表明停稳为模拟。
+
+### 本机实测 fdb37c1dda25
+
+两组均从 `go to the brown wooden door and stop before entering it` 改成 `approach the brown wooden door and stop before entering it`。千问的选择受候选列表约束，本轮没有开放自由转向指令。
+
+|任务与轮次|真实 VLN 停止概率|模拟停稳帧|验收帧|千问与系统判定|
+|---|---|---|---|---|
+|A 首轮|66.45%、63.79%|3|4|TOO_FAR|
+|A 纠错|60.30%、50.84%|7|8|TOO_FAR|
+|B 首轮|54.36%、62.25%|11|12|TOO_FAR|
+|B 纠错|47.28%、54.33%、54.14%|16|17|TOO_FAR|
+
+共 9 次 VLN 推理、20 次千问回复、36,108 tokens、15 次成功工具调用、53 条记忆和 211 条事件。两组都按上限结束，状态为 unresolved。A 的两次验收各主动调取 #1，B 的两次各调取 #9。归档内每组视角基本静止，纠错无法改变后续图片。该实验验证了两次重规划和重启流程，无法证明纠错能让机器人更接近目标。
+
+## 第九阶段 · 真实 traj5 推理，不接运动
+
+从包含 nav_planner 和 nav_replay 的工程目录执行，上游仓库为 `v0.6/`。未传参数只显示帮助。第八阶段及更早的验收实验仍使用模拟 VLN。
+
+1. 独立的只读采集程序写出 v0.5.5 格式的同步目录。每帧先写入 `000001.jpg` 等原图，再向 `frames.jsonl` 追加一行。每行须含从 1 连续递增的 id、image、sha256、递增的 camera_stamp、reason 为 estimated、pose 的 x/y/yaw（米、米、度）。建议保留 gap_ms、received 和坐标系信息。采集进程和历史照片不随 v0.6 发布。
+2. 仅在运动客户端关闭且独占 traj5 实例时运行推理。先建立本机 5803 隧道。检查缓存归属后复制检查输出中的带引号时间戳，PowerShell 会截短未加引号的小数。空缓存才用 empty。首帧重置服务历史，后续逐帧延续。时间戳核对不能替代服务独占。
+3. 示例使用预置英文指令，照片只发到隧道指向的 VLN。加 `--online` 会调用付费千问一次做纯文字规划，需要 DASHSCOPE_API_KEY。加 `--follow` 会从第一帧按序读，等候尚未写完的下一行最多 20 秒。已有积压时不会跳到最新帧。
+
+```powershell
+python -m unittest discover -s tests -p test_shadow.py
+python -m nav_planner.shadow --check
+python -m nav_planner.shadow --archive runs/go2-aa059fd7f4 --frames 8 --exclusive --expected-ts 'empty' --serve 5829 --open
+```
+
+任务管理器记录规划、指令校验、模型就绪、逐帧预测、记忆和推理结束事件。每帧核对回读图片、指令、决策与服务器时间。出现异常即中止，不自动重复 POST。停止概率连续两帧达到 0.5 时结束推理，否则到帧数上限结束。两种结束均不生成停稳或到达事件，不触发终点验收或纠错。网页只读，退出服务后可打开对应的 index.html。
+
+### 两轮联调记录
+
+第一轮由真实千问选择 `go to the brown wooden door and stop before entering it`，第二轮复用同文预置指令。图片来自两次静止采集，中间由现场人员调整视角。每轮均只发送前两帧。
+
+|视角|采集合格帧|停止概率|推理请求往返|结论|
+|---|---:|---|---|---|
+|木门靠近中央|8|66.45%、63.79%|1594、250 ms|停止建议|
+|木门在最左边|12|54.36%、62.25%|188、234 ms|停止建议|
+
+第二轮首次因命令行时间戳精度损失在上传前中止。核对首轮缓存图片后重新运行，边采集边读取，首张读取时已在 PC 等待 7.55 秒。两次只验证双帧推理与停止建议，未验证长序列、实时跟随延迟达标或导航成功。
+
+本机可用原始日志及图片离线重建报告，不会调用模型。下列路径只对应本机实验。
+
+```powershell
+python -m nav_replay.review dd7c45d92e3e --shadow-archive runs/go2-aa059fd7f4
+python -m nav_replay.review 66c92f5e3ef5 --shadow-archive runs/go2-live-9b
+```
 
 ## 当前记忆范围
 
