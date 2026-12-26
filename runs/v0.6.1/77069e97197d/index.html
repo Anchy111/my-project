@@ -1,0 +1,303 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Navigate Planner · VLN 实机观测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5fa;color:#152741;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1290px;margin:auto;padding:20px}header,section{background:white;border:1px solid #dde4ef;border-radius:15px;padding:18px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:21px}h2{font-size:16px;margin-bottom:10px}
+small,#pose{color:#536680}b{color:#087863;background:#e1f7f1;border-radius:8px;padding:6px 10px}
+.grid{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;margin:16px 0}section{min-width:0}
+img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#142337;border-radius:10px;display:block}
+#goal{font-size:17px;margin-top:15px;font-weight:600}#steps{display:flex;gap:6px;overflow:auto;padding:12px 0}
+button{background:#eef2ff;color:#3340a6;border:0;border-radius:8px;padding:9px 13px;white-space:nowrap;cursor:pointer}
+button.active{background:#5046ca;color:white}canvas{width:100%;max-height:290px;object-fit:contain}
+#prob{font-size:26px;font-weight:700;color:#4239b3}#trace{max-height:400px;overflow:auto}details{border-top:1px solid #edf0f7;padding:7px 0}
+summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7fa;padding:10px}
+#state{font-weight:600;color:#4535b7}#error{color:#a33014}table{width:100%;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:800px){.grid{grid-template-columns:1fr}main{padding:8px}}
+</style>
+<main><header><h1>Navigate Planner　<small>0.6.1 / 09　真实 VLN</small></h1><b>仅推理 · 运动未接入</b><span id="state">等待任务</span></header>
+<p id="goal"></p><div id="instruction"></div><p id="error"></p>
+<div class="grid"><section><h2 id="frame">等待相机输入</h2><img hidden id="photo" alt="Go2 彩色图像">
+<div id="steps"></div><p id="pose"></p><small id="stamp"></small></section>
+<section><h2>停止概率 · 连续两帧 ≥ 50% 记为停止建议</h2>
+<div id="prob">—</div><p id="timing"></p><canvas width="500" height="300" id="plot"></canvas>
+<small>预测轨迹 · 机体朝上，左为正 · 圆点为起点</small><table id="points"></table></section></div>
+<section><h2 id="count">交互与任务记忆</h2><div id="trace"></div></section><div id="fallback"><h3>只读记录 · 可直接展开详情</h3><h3>shadow · 10 条事件</h3><details><summary>1 · pc · task.started </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 1,
+  &quot;event_id&quot;: &quot;evt-1&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.677287+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;pc&quot;,
+  &quot;type&quot;: &quot;task.started&quot;,
+  &quot;payload&quot;: {
+    &quot;goal&quot;: &quot;走到棕色木门前，停在门外，不要进门。&quot;,
+    &quot;motion_sent&quot;: false,
+    &quot;task_state&quot;: &quot;planning&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: null,
+  &quot;correlation_id&quot;: null
+}</pre></details><details><summary>2 · memory · memory.saved </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 2,
+  &quot;event_id&quot;: &quot;evt-2&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.677287+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;memory&quot;,
+  &quot;type&quot;: &quot;memory.saved&quot;,
+  &quot;payload&quot;: {
+    &quot;item&quot;: {
+      &quot;id&quot;: &quot;M01&quot;,
+      &quot;kind&quot;: &quot;goal&quot;,
+      &quot;source&quot;: &quot;pc&quot;,
+      &quot;event&quot;: 1,
+      &quot;round&quot;: 1,
+      &quot;operation&quot;: null,
+      &quot;data&quot;: {
+        &quot;goal&quot;: &quot;走到棕色木门前，停在门外，不要进门。&quot;
+      }
+    },
+    &quot;task_state&quot;: &quot;planning&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: null,
+  &quot;correlation_id&quot;: null
+}</pre></details><details><summary>3 · pc · initial.requested </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 3,
+  &quot;event_id&quot;: &quot;evt-3&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.677287+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;pc&quot;,
+  &quot;type&quot;: &quot;initial.requested&quot;,
+  &quot;payload&quot;: {
+    &quot;goal&quot;: &quot;走到棕色木门前，停在门外，不要进门。&quot;,
+    &quot;allowed&quot;: [
+      &quot;go to the brown wooden door and stop before entering it&quot;,
+      &quot;move forward to the brown wooden door and stop before entering it&quot;,
+      &quot;approach the brown wooden door and stop before entering it&quot;
+    ],
+    &quot;task_state&quot;: &quot;planning&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: null,
+  &quot;correlation_id&quot;: &quot;plan-1&quot;
+}</pre></details><details><summary>4 · preset · initial.completed </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 4,
+  &quot;event_id&quot;: &quot;evt-4&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.677287+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;preset&quot;,
+  &quot;type&quot;: &quot;initial.completed&quot;,
+  &quot;payload&quot;: {
+    &quot;result&quot;: {
+      &quot;instruction&quot;: &quot;go to the brown wooden door and stop before entering it&quot;
+    },
+    &quot;task_state&quot;: &quot;planned&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: null,
+  &quot;correlation_id&quot;: &quot;plan-1&quot;
+}</pre></details><details><summary>5 · memory · memory.saved </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 5,
+  &quot;event_id&quot;: &quot;evt-5&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.677287+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;memory&quot;,
+  &quot;type&quot;: &quot;memory.saved&quot;,
+  &quot;payload&quot;: {
+    &quot;item&quot;: {
+      &quot;id&quot;: &quot;M02&quot;,
+      &quot;kind&quot;: &quot;plan&quot;,
+      &quot;source&quot;: &quot;preset&quot;,
+      &quot;event&quot;: 4,
+      &quot;round&quot;: 1,
+      &quot;operation&quot;: null,
+      &quot;data&quot;: {
+        &quot;result&quot;: {
+          &quot;instruction&quot;: &quot;go to the brown wooden door and stop before entering it&quot;
+        }
+      }
+    },
+    &quot;task_state&quot;: &quot;planned&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: null,
+  &quot;correlation_id&quot;: &quot;plan-1&quot;
+}</pre></details><details><summary>6 · manager · instruction.validated </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 6,
+  &quot;event_id&quot;: &quot;evt-6&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.677287+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;manager&quot;,
+  &quot;type&quot;: &quot;instruction.validated&quot;,
+  &quot;payload&quot;: {
+    &quot;instruction&quot;: &quot;go to the brown wooden door and stop before entering it&quot;,
+    &quot;task_state&quot;: &quot;ready&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: null,
+  &quot;correlation_id&quot;: null
+}</pre></details><details><summary>7 · memory · memory.saved </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 7,
+  &quot;event_id&quot;: &quot;evt-7&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.678287+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;memory&quot;,
+  &quot;type&quot;: &quot;memory.saved&quot;,
+  &quot;payload&quot;: {
+    &quot;item&quot;: {
+      &quot;id&quot;: &quot;M03&quot;,
+      &quot;kind&quot;: &quot;instruction&quot;,
+      &quot;source&quot;: &quot;manager&quot;,
+      &quot;event&quot;: 6,
+      &quot;round&quot;: 1,
+      &quot;operation&quot;: null,
+      &quot;data&quot;: {
+        &quot;instruction&quot;: &quot;go to the brown wooden door and stop before entering it&quot;
+      }
+    },
+    &quot;task_state&quot;: &quot;ready&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: null,
+  &quot;correlation_id&quot;: null
+}</pre></details><details><summary>8 · manager · navigation.requested </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 8,
+  &quot;event_id&quot;: &quot;evt-8&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.678287+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;manager&quot;,
+  &quot;type&quot;: &quot;navigation.requested&quot;,
+  &quot;payload&quot;: {
+    &quot;instruction&quot;: &quot;go to the brown wooden door and stop before entering it&quot;,
+    &quot;motion_sent&quot;: false,
+    &quot;task_state&quot;: &quot;starting&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: &quot;shadow-1&quot;,
+  &quot;correlation_id&quot;: null
+}</pre></details><details><summary>9 · manager · system.error </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 9,
+  &quot;event_id&quot;: &quot;evt-9&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.794160+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;manager&quot;,
+  &quot;type&quot;: &quot;system.error&quot;,
+  &quot;payload&quot;: {
+    &quot;error&quot;: &quot;ValueError · 缓存已变化，请重新核对独占状态&quot;,
+    &quot;task_state&quot;: &quot;blocked&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: &quot;shadow-1&quot;,
+  &quot;correlation_id&quot;: null
+}</pre></details><details><summary>10 · memory · memory.saved </summary><pre>{
+  &quot;schema_version&quot;: 1,
+  &quot;run_id&quot;: &quot;77069e97197d&quot;,
+  &quot;sequence&quot;: 10,
+  &quot;event_id&quot;: &quot;evt-10&quot;,
+  &quot;occurred_at&quot;: &quot;2026-12-26T05:25:55.795159+00:00&quot;,
+  &quot;mode&quot;: &quot;shadow&quot;,
+  &quot;source&quot;: &quot;memory&quot;,
+  &quot;type&quot;: &quot;memory.saved&quot;,
+  &quot;payload&quot;: {
+    &quot;item&quot;: {
+      &quot;id&quot;: &quot;M04&quot;,
+      &quot;kind&quot;: &quot;failure&quot;,
+      &quot;source&quot;: &quot;manager&quot;,
+      &quot;event&quot;: 9,
+      &quot;round&quot;: 1,
+      &quot;operation&quot;: &quot;shadow-1&quot;,
+      &quot;data&quot;: {
+        &quot;error&quot;: &quot;ValueError · 缓存已变化，请重新核对独占状态&quot;
+      }
+    },
+    &quot;task_state&quot;: &quot;blocked&quot;
+  },
+  &quot;task_id&quot;: &quot;77069e97197d&quot;,
+  &quot;round_id&quot;: 1,
+  &quot;operation_id&quot;: &quot;shadow-1&quot;,
+  &quot;correlation_id&quot;: null
+}</pre></details></div></main>
+<script>
+const archive={"events": [{"schema_version": 1, "run_id": "77069e97197d", "sequence": 1, "event_id": "evt-1", "occurred_at": "2026-12-26T05:25:55.677287+00:00", "mode": "shadow", "source": "pc", "type": "task.started", "payload": {"goal": "走到棕色木门前，停在门外，不要进门。", "motion_sent": false, "task_state": "planning"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": null, "correlation_id": null}, {"schema_version": 1, "run_id": "77069e97197d", "sequence": 2, "event_id": "evt-2", "occurred_at": "2026-12-26T05:25:55.677287+00:00", "mode": "shadow", "source": "memory", "type": "memory.saved", "payload": {"item": {"id": "M01", "kind": "goal", "source": "pc", "event": 1, "round": 1, "operation": null, "data": {"goal": "走到棕色木门前，停在门外，不要进门。"}}, "task_state": "planning"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": null, "correlation_id": null}, {"schema_version": 1, "run_id": "77069e97197d", "sequence": 3, "event_id": "evt-3", "occurred_at": "2026-12-26T05:25:55.677287+00:00", "mode": "shadow", "source": "pc", "type": "initial.requested", "payload": {"goal": "走到棕色木门前，停在门外，不要进门。", "allowed": ["go to the brown wooden door and stop before entering it", "move forward to the brown wooden door and stop before entering it", "approach the brown wooden door and stop before entering it"], "task_state": "planning"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": null, "correlation_id": "plan-1"}, {"schema_version": 1, "run_id": "77069e97197d", "sequence": 4, "event_id": "evt-4", "occurred_at": "2026-12-26T05:25:55.677287+00:00", "mode": "shadow", "source": "preset", "type": "initial.completed", "payload": {"result": {"instruction": "go to the brown wooden door and stop before entering it"}, "task_state": "planned"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": null, "correlation_id": "plan-1"}, {"schema_version": 1, "run_id": "77069e97197d", "sequence": 5, "event_id": "evt-5", "occurred_at": "2026-12-26T05:25:55.677287+00:00", "mode": "shadow", "source": "memory", "type": "memory.saved", "payload": {"item": {"id": "M02", "kind": "plan", "source": "preset", "event": 4, "round": 1, "operation": null, "data": {"result": {"instruction": "go to the brown wooden door and stop before entering it"}}}, "task_state": "planned"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": null, "correlation_id": "plan-1"}, {"schema_version": 1, "run_id": "77069e97197d", "sequence": 6, "event_id": "evt-6", "occurred_at": "2026-12-26T05:25:55.677287+00:00", "mode": "shadow", "source": "manager", "type": "instruction.validated", "payload": {"instruction": "go to the brown wooden door and stop before entering it", "task_state": "ready"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": null, "correlation_id": null}, {"schema_version": 1, "run_id": "77069e97197d", "sequence": 7, "event_id": "evt-7", "occurred_at": "2026-12-26T05:25:55.678287+00:00", "mode": "shadow", "source": "memory", "type": "memory.saved", "payload": {"item": {"id": "M03", "kind": "instruction", "source": "manager", "event": 6, "round": 1, "operation": null, "data": {"instruction": "go to the brown wooden door and stop before entering it"}}, "task_state": "ready"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": null, "correlation_id": null}, {"schema_version": 1, "run_id": "77069e97197d", "sequence": 8, "event_id": "evt-8", "occurred_at": "2026-12-26T05:25:55.678287+00:00", "mode": "shadow", "source": "manager", "type": "navigation.requested", "payload": {"instruction": "go to the brown wooden door and stop before entering it", "motion_sent": false, "task_state": "starting"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": "shadow-1", "correlation_id": null}, {"schema_version": 1, "run_id": "77069e97197d", "sequence": 9, "event_id": "evt-9", "occurred_at": "2026-12-26T05:25:55.794160+00:00", "mode": "shadow", "source": "manager", "type": "system.error", "payload": {"error": "ValueError · 缓存已变化，请重新核对独占状态", "task_state": "blocked"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": "shadow-1", "correlation_id": null}, {"schema_version": 1, "run_id": "77069e97197d", "sequence": 10, "event_id": "evt-10", "occurred_at": "2026-12-26T05:25:55.795159+00:00", "mode": "shadow", "source": "memory", "type": "memory.saved", "payload": {"item": {"id": "M04", "kind": "failure", "source": "manager", "event": 9, "round": 1, "operation": "shadow-1", "data": {"error": "ValueError · 缓存已变化，请重新核对独占状态"}}, "task_state": "blocked"}, "task_id": "77069e97197d", "round_id": 1, "operation_id": "shadow-1", "correlation_id": null}], "images": {}}, $=id=>document.getElementById(id);
+let events=[],selected=null;
+const find=(type,id)=>events.find(e=>e.type===type&&(id==null||e.payload.frame_id===id))?.payload;
+const fmt=(x,n=3)=>Number(x).toFixed(n);
+function plot(points){
+ const ctx=$("plot").getContext("2d"),s=120/Math.max(.1,...points.flatMap(p=>p.slice(0,2).map(Math.abs)));
+ ctx.clearRect(0,0,500,300);ctx.strokeStyle="#d7dfea";ctx.lineWidth=1;
+ ctx.beginPath();ctx.moveTo(250,8);ctx.lineTo(250,295);ctx.moveTo(20,155);ctx.lineTo(480,155);ctx.stroke();
+ let x=250,y=155;ctx.fillStyle="#182f50";ctx.beginPath();ctx.arc(x,y,6,0,7);ctx.fill();
+ ctx.strokeStyle=ctx.fillStyle="#5046ca";ctx.lineWidth=3;ctx.font="14px system-ui";
+ points.forEach(([f,l],i)=>{ctx.beginPath();ctx.moveTo(x,y);x=250-l*s;y=155-f*s;ctx.lineTo(x,y);ctx.stroke();
+ ctx.beginPath();ctx.arc(x,y,4,0,7);ctx.fill();ctx.fillText(i+1,x+8,y)});
+ $("points").innerHTML=points.length?"<tr><th>点</th><th>前向 m</th><th>左向 m</th><th>偏航 °</th></tr>"+points.map(([x,y,a],i)=>'<tr><td>'+(i+1)+'</td><td>'+fmt(x)+'</td><td>'+fmt(y)+'</td><td>'+fmt(a*180/Math.PI,1)+'</td></tr>').join(""):"";
+}
+function show(){
+ const ids=events.filter(e=>e.type==="shadow.input").map(e=>e.payload.frame_id);
+ const id=selected??ids.at(-1),row=find("shadow.input",id)?.observation,d=find("shadow.prediction",id);
+ if(!row)return;
+ $("photo").src=archive?archive.images[id]:"/photo/"+id;
+ $("frame").textContent="Go2 实拍 #"+id+"　/　已接收 "+ids.length+" 帧";
+ $("steps").replaceChildren();
+ for(const i of [null,...ids]){
+  const btn=document.createElement("button");btn.textContent=i?"#"+i:"跟随最新";btn.className=i===selected?"active":"";
+  btn.onclick=()=>{selected=i;show()};$("steps").append(btn);
+ }
+ const p=row.pose;
+ $("pose").textContent="里程计　x "+fmt(p.x)+" m　y "+fmt(p.y)+" m　偏航 "+fmt(p.yaw,2)+"°";
+ $("stamp").textContent="相机时间 "+row.camera_stamp+" · 插值间隔 "+fmt(row.gap_ms,1)+" ms";
+ $("prob").textContent=d?fmt(d.stop_prob*100,2)+"%　·　连续 "+d.hits+" 帧":"—";
+ $("timing").textContent=d?(d.reset?"重置历史":"延续历史")+"　模式 "+d.mode+"　推理往返 "+d.latency_ms+" ms":"尚无有效预测";
+ plot(d?.waypoints||[]);
+}
+function update(data){
+ for(const e of data.slice(events.length)){
+  const el=document.createElement("details"),s=document.createElement("summary"),pre=document.createElement("pre");
+  s.textContent=e.sequence+"　"+e.source+"　"+e.type+"　"+(e.payload.item?.kind||"")+(e.payload.frame_id?" #"+e.payload.frame_id:"");
+  pre.textContent=JSON.stringify(e,null,2);el.append(s,pre);$("trace").prepend(el);
+ }
+ events=data;
+ const end=find("shadow.ended"),err=find("system.error");
+ $("state").textContent=err?"推理中断":end?(end.reason==="stop_candidate"?"模型建议停止":"达到帧数上限")+" · 未验收到达":"推理准备或进行中";
+ $("error").textContent=err?.error||"";
+ $("goal").textContent=find("task.started")?.goal||"";
+ $("instruction").textContent=find("instruction.validated")?.instruction||"";
+ $("count").textContent="交互记录 "+events.length+" 条　·　任务记忆 "+events.filter(e=>e.type==="memory.saved").length+" 条　·　最新在上";
+ show();$("fallback").hidden=true;
+}
+async function live(){
+ try{const r=await fetch("/events",{cache:"no-store"});const data=await r.json();if(data.length!==events.length||$("error").textContent)update(data)}
+ catch{$("error").textContent="连接中断，保留最后一次画面"}
+ if(!find("shadow.ended")&&!find("system.error"))setTimeout(live,400)
+}
+if(archive)update(archive.events);else live()
+</script></html>

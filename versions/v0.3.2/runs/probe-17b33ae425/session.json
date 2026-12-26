@@ -1,0 +1,44 @@
+{
+  "simulated": false,
+  "source": "pc_image",
+  "started_at": "2026-12-22T12:28:50.989149+00:00",
+  "ended_at": "2026-12-22T12:28:51.250608+00:00",
+  "config": {
+    "base_model": "InternNav/checkpoints/InternVLA-N1-DualVLN-S2extract",
+    "ckpt": "InternNav/checkpoints/InternVLA-N1-R3-Traj5-A2",
+    "device": "cuda:0",
+    "head": {
+      "layout": [
+        "sin_phi",
+        "cos_phi",
+        "d",
+        "sin_psi",
+        "cos_psi"
+      ],
+      "n_channels": 5,
+      "n_query": 4,
+      "n_slots": 5,
+      "version": "r3-traj5-head-v2"
+    },
+    "history_resize": 0,
+    "merge_adapter": true,
+    "mode_head": true,
+    "motion_bias": false,
+    "n_query": 4,
+    "num_history": 8,
+    "num_near_frames": 1,
+    "policy": "traj5",
+    "resize": [
+      384,
+      384
+    ],
+    "stop_head_n_out": 1,
+    "use_odom_soft": false
+  },
+  "previous_ts": 1797942311.4500518,
+  "saved": 1,
+  "duplicates": 0,
+  "roundtrip_ms": 215.21,
+  "infer_time_ms": 152.0,
+  "cache_verified": true
+}

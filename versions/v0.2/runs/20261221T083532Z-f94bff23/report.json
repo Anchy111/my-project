@@ -1,0 +1,134 @@
+[
+  {
+    "case": "visible",
+    "memory": false,
+    "expected": "CORRECT",
+    "actual": "CORRECT",
+    "matched": true,
+    "state": "COMPLETED",
+    "tools": [],
+    "requests": 1,
+    "seconds": 1.063,
+    "tokens": 390,
+    "log": "20261221T083532Z-2c283a26\\events.jsonl"
+  },
+  {
+    "case": "visible",
+    "memory": true,
+    "expected": "CORRECT",
+    "actual": "CORRECT",
+    "matched": true,
+    "state": "COMPLETED",
+    "tools": [],
+    "requests": 1,
+    "seconds": 1.015,
+    "tokens": 646,
+    "log": "20261221T083533Z-db9f7172\\events.jsonl"
+  },
+  {
+    "case": "overshoot",
+    "memory": false,
+    "expected": "INCORRECT",
+    "actual": "INCORRECT",
+    "matched": true,
+    "state": "RETRY_LIMIT",
+    "tools": [],
+    "requests": 1,
+    "seconds": 2.109,
+    "tokens": 464,
+    "log": "20261221T083534Z-c21de5c5\\events.jsonl"
+  },
+  {
+    "case": "overshoot",
+    "memory": true,
+    "expected": "INCORRECT",
+    "actual": "INCORRECT",
+    "matched": true,
+    "state": "RETRY_LIMIT",
+    "tools": [],
+    "requests": 1,
+    "seconds": 1.61,
+    "tokens": 669,
+    "log": "20261221T083536Z-921d3b45\\events.jsonl"
+  },
+  {
+    "case": "route_ok",
+    "memory": false,
+    "expected": "CORRECT",
+    "actual": "UNCERTAIN",
+    "matched": false,
+    "state": "NEED_EVIDENCE",
+    "tools": [],
+    "requests": 1,
+    "seconds": 2.188,
+    "tokens": 455,
+    "log": "20261221T083538Z-8b18941e\\events.jsonl"
+  },
+  {
+    "case": "route_ok",
+    "memory": true,
+    "expected": "CORRECT",
+    "actual": "CORRECT",
+    "matched": true,
+    "state": "COMPLETED",
+    "tools": [
+      {
+        "name": "read_journey_log",
+        "args": {}
+      },
+      {
+        "name": "get_frames",
+        "args": {
+          "ids": [
+            1,
+            2
+          ]
+        }
+      }
+    ],
+    "requests": 3,
+    "seconds": 3.61,
+    "tokens": 2427,
+    "log": "20261221T083540Z-b6b90163\\events.jsonl"
+  },
+  {
+    "case": "route_wrong",
+    "memory": false,
+    "expected": "INCORRECT",
+    "actual": "UNCERTAIN",
+    "matched": false,
+    "state": "NEED_EVIDENCE",
+    "tools": [],
+    "requests": 1,
+    "seconds": 1.735,
+    "tokens": 447,
+    "log": "20261221T083543Z-ecad5f84\\events.jsonl"
+  },
+  {
+    "case": "route_wrong",
+    "memory": true,
+    "expected": "INCORRECT",
+    "actual": "INCORRECT",
+    "matched": true,
+    "state": "RETRY_LIMIT",
+    "tools": [
+      {
+        "name": "read_journey_log",
+        "args": {}
+      },
+      {
+        "name": "get_frames",
+        "args": {
+          "ids": [
+            1,
+            2
+          ]
+        }
+      }
+    ],
+    "requests": 3,
+    "seconds": 3.937,
+    "tokens": 2430,
+    "log": "20261221T083545Z-329696b1\\events.jsonl"
+  }
+]

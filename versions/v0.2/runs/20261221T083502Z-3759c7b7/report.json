@@ -1,0 +1,54 @@
+[
+  {
+    "case": "visible",
+    "memory": false,
+    "expected": "CORRECT",
+    "actual": "CORRECT",
+    "matched": true,
+    "state": "COMPLETED",
+    "tools": [],
+    "requests": 1,
+    "seconds": 2.109,
+    "tokens": 573,
+    "log": "20261221T083502Z-d34e8cd3\\events.jsonl"
+  },
+  {
+    "case": "visible",
+    "memory": true,
+    "expected": "CORRECT",
+    "actual": "CORRECT",
+    "matched": true,
+    "state": "COMPLETED",
+    "tools": [
+      {
+        "name": "read_journey_log",
+        "args": {}
+      },
+      {
+        "name": "get_frames",
+        "args": {
+          "ids": [
+            1
+          ]
+        }
+      }
+    ],
+    "requests": 3,
+    "seconds": 3.532,
+    "tokens": 2478,
+    "log": "20261221T083505Z-52e40ca5\\events.jsonl"
+  },
+  {
+    "case": "overshoot",
+    "memory": false,
+    "expected": "INCORRECT",
+    "actual": "INCORRECT",
+    "matched": true,
+    "state": "RETRY_LIMIT",
+    "tools": [],
+    "requests": 1,
+    "seconds": 2.156,
+    "tokens": 613,
+    "log": "20261221T083508Z-ca6018d7\\events.jsonl"
+  }
+]

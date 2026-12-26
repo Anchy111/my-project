@@ -1,0 +1,2 @@
+{"note": "从起点到停车前依次经过的所有门牌，每个门牌一帧，号码待核实。", "frames": [1, 2]}
+{"note": "The door plate visible in the current image clearly displays the number '303', which does not match the target number '302'.", "frames": [3]}

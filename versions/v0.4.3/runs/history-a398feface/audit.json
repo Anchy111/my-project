@@ -1,0 +1,32 @@
+{
+  "result": {
+    "verdict": "SUPPORTED",
+    "observation": "在第20帧和第22帧中，棕色木门占据了画面的主要部分，且距离镜头非常近。这表明相机已经移动到了门前，符合“走到棕色木门前停下”的目标。画面中没有出现门内景象，说明并未进门。",
+    "limitations": "仅凭图像无法判断相机的运动状态（是否已停稳）以及精确的物理距离（可能过近导致轻微遮挡或视角畸变），但视觉证据强烈支持目标位置达成。",
+    "evidence_frames": [
+      20,
+      22
+    ]
+  },
+  "usage": {
+    "prompt_tokens": 2165,
+    "total_tokens": 2306,
+    "completion_tokens": 141,
+    "prompt_tokens_details": {
+      "cached_tokens": 0,
+      "image_tokens": 1510,
+      "text_tokens": 655
+    },
+    "completion_tokens_details": {
+      "text_tokens": 141
+    }
+  },
+  "duration_ms": 3172,
+  "frames": [
+    1,
+    9,
+    14,
+    20,
+    22
+  ]
+}

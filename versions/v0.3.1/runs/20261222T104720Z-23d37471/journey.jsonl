@@ -1,0 +1,5 @@
+{"note": "推理记录 #000001  Go to room 302.  stop=0.05  remaining=4.5  mode=0", "frames": [1]}
+{"note": "推理记录 #000002  Go to room 302.  stop=0.1  remaining=3  mode=0", "frames": [2]}
+{"note": "推理记录 #000003  Go to room 302.  stop=0.2  remaining=1.2  mode=0", "frames": [3]}
+{"note": "推理记录 #000004  Go to room 302.  stop=0.85  remaining=0.4  mode=1", "frames": [4]}
+{"note": "推理记录 #000005  Return to room 302.  stop=0.97  remaining=0.1  mode=0", "frames": [5]}

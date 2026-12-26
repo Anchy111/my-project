@@ -1,0 +1,39 @@
+{
+  "goal": "走到右侧的灭火器旁边停下。",
+  "instruction": "Walk to the fire extinguisher on the right and stop.",
+  "plan_usage": {
+    "prompt_tokens": 431,
+    "completion_tokens": 16,
+    "total_tokens": 447,
+    "prompt_tokens_details": {
+      "cached_tokens": 0,
+      "text_tokens": 431
+    },
+    "completion_tokens_details": {
+      "text_tokens": 16
+    }
+  },
+  "plan_ms": 809,
+  "motion_sent": false,
+  "review_ms": 3558,
+  "review_usage": {
+    "prompt_tokens": 696,
+    "total_tokens": 897,
+    "completion_tokens": 201,
+    "prompt_tokens_details": {
+      "cached_tokens": 0,
+      "image_tokens": 146,
+      "text_tokens": 550
+    },
+    "completion_tokens_details": {
+      "text_tokens": 201
+    }
+  },
+  "review": {
+    "observation": "图像显示一条走廊，右侧墙壁处放置有红色的灭火器。当前预测轨迹（mode 2）包含5个航点，每个航点的相对位移（x, y）都非常小，最大前向距离仅为0.15米，侧向距离为-0.07米。然而，航点的朝向变化极大，从-20度迅速旋转至-104度。",
+    "reason": "任务目标是走到灭火器旁并停下。虽然右侧确实有灭火器且动作模式（右转）方向正确，但预测的位移量极小（不足20厘米），这意味着机器人几乎是在原地进行大幅度转向，而不是“走过去”。这种微小的位移与“走到旁边”的目标在尺度上不协调，无法保证能到达目标位置。",
+    "verdict": "REVIEW",
+    "need_rewrite": true,
+    "suggested_instruction": "Move forward and veer right towards the fire extinguisher on the wall."
+  }
+}

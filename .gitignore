@@ -4,11 +4,15 @@ __pycache__/
 .env
 .env.*
 !.env.example
-/runs/
+/runs/*
+!/runs/go2-aa059fd7f4/
+!/runs/go2-live-9b/
+!/runs/v0.6.1/
+/runs/v0.6.1/edge-*/
+/runs/v0.6.1/ui-*/
 .DS_Store
 *.local.json
 /versions/v0.4.0/go2-*.jpg
-/versions/v0.4.1/runs/
 /转移文档/
 /离线回放合集/
 /离线回放合集.zip

@@ -4,5 +4,4 @@ __pycache__/
 .env
 .env.*
 !.env.example
-/runs/
 /转移文档/

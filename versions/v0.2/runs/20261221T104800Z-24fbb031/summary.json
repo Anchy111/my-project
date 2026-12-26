@@ -1,0 +1,11 @@
+{
+  "goal": "沿路经过 301 后在 302 门牌处停下。按沿途与停稳后看到的门牌数字验收。",
+  "state": "COMPLETED",
+  "rounds": 2,
+  "instructions": [
+    "Walk along the path past room 301. Stop at the doorway labeled 302.",
+    "Turn around and return to the door with number 302. Stop directly in front of it."
+  ],
+  "reported_tokens": 8410,
+  "simulation": true
+}
